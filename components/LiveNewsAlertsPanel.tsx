@@ -8,12 +8,13 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { fetchGoldNewsAlerts, playSignalChime } from '../services/signalService';
+import { fetchGoldNewsAlerts } from '../services/signalService';
+import { playNewsChime } from '../utils/alertAudio';
 import { NewsAlertItem, NewsAlertsResponse, NewsAlertsSummary } from '../types';
 
 interface LiveNewsAlertsPanelProps {
   soundEnabled: boolean;
-  onSummaryChange?: (summary: NewsAlertsSummary) => void;
+  onSummaryChange?: (summary: NewsAlertsSummary | null) => void;
 }
 
 type NewsFilter = 'ALL' | 'HIGH' | 'BULLISH' | 'BEARISH';
@@ -57,6 +58,7 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
     setError(null);
     try {
       const res = await fetchGoldNewsAlerts(force);
+      if (!res.sourcesUsed?.length || Date.now() - Date.parse(res.updatedAt) > 5 * 60_000) throw new Error('News feed unavailable or stale');
       setData(res);
       if (onSummaryChangeRef.current) {
         onSummaryChangeRef.current(res.summary);
@@ -68,10 +70,10 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
           (a) =>
             !seenIdsRef.current.has(a.id) &&
             a.impact === 'HIGH' &&
-            a.bias !== 'NEUTRAL'
+            Date.now() - Date.parse(a.publishedAt) <= 15 * 60_000
         );
         if (newHighAlert) {
-          playSignalChime(newHighAlert.bias === 'BULLISH' ? 'BUY' : 'SELL');
+          void playNewsChime();
         }
       }
       for (const a of res.alerts) {
@@ -79,6 +81,8 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
       }
       initializedRef.current = true;
     } catch (err: any) {
+      setData(null);
+      onSummaryChangeRef.current?.(null);
       setError(err?.message || 'Unable to load live Gold news alerts.');
     } finally {
       setIsLoading(false);
@@ -95,9 +99,9 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
   const handleCopyHeadline = async (item: NewsAlertItem) => {
     const tag =
       item.bias === 'BULLISH'
-        ? 'BUY CATALYST'
+        ? 'BULLISH HEADLINE'
         : item.bias === 'BEARISH'
-          ? 'SELL CATALYST'
+          ? 'BEARISH HEADLINE'
           : 'NEWS UPDATE';
     const text = `[XAU/USD ${item.impact} ${tag}] ${item.title}\nSource: ${item.source} (${formatAge(item.ageMinutes)}) | Category: ${item.category}\n${item.url}`;
     try {
@@ -132,7 +136,7 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <Newspaper className="h-4 w-4 text-gold-400" />
             <h2 className="font-display text-base font-semibold text-slate-100">
-              Live Gold News Alerts (BUY / SELL Catalysts)
+              Live Gold News · Headline sentiment
             </h2>
             <span className="font-mono text-[11px] text-slate-400">
               Live RSS · AI-Free
@@ -240,7 +244,7 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
                             : 'border-white/[0.12] bg-white/[0.04] text-slate-400'
                       }`}
                     >
-                      {isBull ? 'BUY BIAS' : isBear ? 'SELL BIAS' : 'NEUTRAL'}
+                      {isBull ? 'BULLISH BIAS' : isBear ? 'BEARISH BIAS' : 'NEUTRAL'}
                     </span>
                     <span
                       className={`rounded border px-1.5 py-0.5 font-semibold ${

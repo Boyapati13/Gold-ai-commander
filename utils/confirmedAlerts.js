@@ -1,0 +1,24 @@
+import { evaluateSignalFormula, buildSignalMessage } from './signalFormulaCore.js';
+
+// Each timeframe alerts only when it enters/flips a confirmed state. A candle/direction
+// ID lets the caller deduplicate re-entries and reloads without treating raw verdicts as signals.
+export function collectConfirmedAlerts(scanner, previous = {}, minScore = 70, now = Date.now()) {
+  const state = {};
+  const alerts = [];
+  for (const asset of scanner?.assets || []) {
+    for (const cell of asset.timeframes || []) {
+      const key = asset.asset + ':' + cell.intervalKey;
+      const signal = cell.signal;
+      if (!signal) { state[key] = 'HOLD'; continue; }
+      const result = evaluateSignalFormula(signal, scanner, now);
+      const ready = result.actionable && result.dispatchScore >= minScore;
+      const direction = signal.direction === 'SHORT' ? 'SELL' : 'BUY';
+      const next = ready ? direction : 'HOLD';
+      state[key] = next;
+      if (!ready || next === previous[key]) continue;
+      const id = 'confirmed:' + key + ':' + signal.candleCloseAt + ':' + direction;
+      alerts.push({ id, direction, result, signal, message: buildSignalMessage(signal, result) });
+    }
+  }
+  return { state, alerts };
+}

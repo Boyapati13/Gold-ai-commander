@@ -17,6 +17,14 @@ const CACHE_TTL_MS = 10_000;
 const MACRO_TTL_MS = 30_000;
 
 const IS_BROWSER = typeof window !== 'undefined';
+const BINANCE_BASES = ['https://data-api.binance.vision', 'https://api.binance.com'];
+async function fetchBinance(path) {
+  let lastError;
+  for (const base of BINANCE_BASES) {
+    try { return await fetchJson(base + path); } catch (error) { lastError = error; }
+  }
+  throw lastError;
+}
 
 async function fetchJson(url, timeoutMs = 6000) {
   const options = {
@@ -309,16 +317,19 @@ async function fetchBinanceKlines(symbol, interval, limit = 220) {
   const hit = getCached(key, CACHE_TTL_MS);
   if (hit) return hit;
 
-  const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`;
-  const raw = await fetchJson(url);
+  const raw = await fetchBinance(`/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`);
+  if (!Array.isArray(raw)) throw new Error('Invalid Binance candle data');
   const candles = raw.map((row) => ({
-    time: row[0],
+    time: Number(row[0]),
+    closeTime: Number(row[6]),
     open: Number(row[1]),
     high: Number(row[2]),
     low: Number(row[3]),
     close: Number(row[4]),
     volume: Number(row[5]),
   }));
+  const valid = candles.every(c => [c.time, c.closeTime, c.open, c.high, c.low, c.close, c.volume].every(Number.isFinite) && c.close > 0 && c.high >= c.low && c.closeTime > c.time);
+  if (!valid) throw new Error('Invalid Binance OHLCV values');
   return setCached(key, candles);
 }
 
@@ -327,43 +338,47 @@ async function fetchBinance24h(symbol) {
   const hit = getCached(key, CACHE_TTL_MS);
   if (hit) return hit;
 
-  const raw = await fetchJson(`https://api.binance.com/api/v3/ticker/24hr?symbol=${symbol}`);
+  const raw = await fetchBinance(`/api/v3/ticker/24hr?symbol=${symbol}`);
   const ticker = {
     price: Number(raw.lastPrice),
+    observedAt: Number(raw.closeTime),
     change24h: Number(raw.priceChange),
     changePct24h: Number(raw.priceChangePercent),
     high24h: Number(raw.highPrice),
     low24h: Number(raw.lowPrice),
     volume24h: Number(raw.quoteVolume),
   };
+  if (!Number.isFinite(ticker.price) || ticker.price <= 0 || !Number.isFinite(ticker.observedAt)) throw new Error('Invalid Binance ticker');
   return setCached(key, ticker);
 }
 
 const STALE_MACRO_HOURS = 4;
 
-function isGoldWeekendClosed(now = new Date()) {
-  const day = now.getUTCDay(); // 0 = Sun, 5 = Fri, 6 = Sat
-  const hour = now.getUTCHours();
-  if (day === 6) return true;
-  if (day === 5 && hour >= 22) return true;
-  if (day === 0 && hour < 23) return true;
-  return false;
+function goldSessionStatus(now = new Date()) {
+  const local = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', weekday: 'short', hour: '2-digit', hourCycle: 'h23'
+  }).formatToParts(now).map(p => [p.type, p.value]));
+  const hour = Number(local.hour);
+  const weekend = local.weekday === 'Sat' || (local.weekday === 'Fri' && hour >= 16) ||
+    (local.weekday === 'Sun' && hour < 17);
+  const sessionBreak = ['Mon', 'Tue', 'Wed', 'Thu'].includes(local.weekday) && hour === 16;
+  return { weekend, sessionBreak };
 }
 
 function hydrateMacroSnapshot(snap, nowMs) {
   if (!snap) return null;
   if (!snap.updatedAt) {
-    return { ...snap, ageHours: null, isStale: false };
+    return { ...snap, ageHours: null, isStale: true };
   }
   const ts = Date.parse(snap.updatedAt);
   if (!Number.isFinite(ts)) {
-    return { ...snap, ageHours: null, isStale: false };
+    return { ...snap, ageHours: null, isStale: true };
   }
   const ageHours = Number(Math.max(0, (nowMs - ts) / 3600000).toFixed(1));
   return {
     ...snap,
     ageHours,
-    isStale: ageHours > STALE_MACRO_HOURS,
+    isStale: nowMs - ts > STALE_MACRO_HOURS * 3600000 || ts > nowMs + 60000,
   };
 }
 
@@ -450,22 +465,28 @@ function selectStrategy(smc, bb, adx, emaAligned, rsi, verdict) {
 }
 
 export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
-  const cfg = INTERVAL_MAP[interval] || INTERVAL_MAP['15m'];
+  if (!SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported interval');
+  const cfg = INTERVAL_MAP[interval];
   const normAsset = 'XAUUSD';
   const symbol = 'PAXGUSDT';
 
-  const [candles, ticker, extra] = await Promise.all([
+  const [rawCandles, ticker, extra] = await Promise.all([
     fetchBinanceKlines(symbol, cfg.binance, 220),
     fetchBinance24h(symbol),
     fetchGoldMacro(),
   ]);
 
-  if (!candles || candles.length < 30) {
+  // Use only completed bars for indicators and confirmation. A forming candle can repaint.
+  const nowMsForBars = Date.now();
+  const candles = rawCandles.filter(c => c.closeTime < nowMsForBars);
+  if (candles.length < 200) {
     throw new Error(`Insufficient live candles for ${normAsset} (${cfg.label}).`);
   }
 
   const closes = candles.map((c) => c.close);
-  const price = ticker?.price || closes[closes.length - 1];
+  const lastBar = candles[candles.length - 1];
+  const price = lastBar.close;
+  const quotePrice = ticker.price;
   const ema20Arr = calcEMA(closes, 20);
   const ema50Arr = calcEMA(closes, 50);
   const ema200Arr = calcEMA(closes, Math.min(200, closes.length));
@@ -684,10 +705,11 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
   const macroItems = hydratedMacro
     ? [hydratedMacro.comex, hydratedMacro.dxy, hydratedMacro.us10y].filter(Boolean)
     : [];
-  const isWeekendClosed = isGoldWeekendClosed(now);
-  const isMacroStale = macroItems.some((m) => m.isStale);
-  const comexStale = Boolean(hydratedMacro?.comex?.isStale);
-  const isSpotOpen = !isWeekendClosed && !(hydratedMacro?.comex ? comexStale : isMacroStale);
+  const { weekend: isWeekendClosed, sessionBreak } = goldSessionStatus(now);
+  const isMacroStale = macroItems.length !== 3 || macroItems.some((m) => m.isStale);
+  const comexTimestamp = Date.parse(hydratedMacro?.comex?.updatedAt || '');
+  const comexStale = !Number.isFinite(comexTimestamp) || nowMs - comexTimestamp > 30 * 60_000 || comexTimestamp > nowMs + 60000;
+  const isSpotOpen = !isWeekendClosed && !sessionBreak && Boolean(hydratedMacro?.comex) && !comexStale;
 
   const lastMacroTimestamp =
     hydratedMacro?.comex?.updatedAt ||
@@ -700,20 +722,23 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
 
   const comexPrice = hydratedMacro?.comex?.price ?? null;
   const proxyGapUsd =
-    comexPrice && comexPrice > 0 ? Number((price - comexPrice).toFixed(2)) : null;
+    comexPrice && comexPrice > 0 ? Number((quotePrice - comexPrice).toFixed(2)) : null;
   const proxyGapPct =
-    comexPrice && comexPrice > 0 ? Number((((price - comexPrice) / comexPrice) * 100).toFixed(2)) : null;
+    comexPrice && comexPrice > 0 ? Number((((quotePrice - comexPrice) / comexPrice) * 100).toFixed(2)) : null;
 
   let marketLabel = 'Markets Open';
-  let marketNote = 'Live Spot Gold / COMEX and macro feeds are active.';
+  let marketNote = 'PAXG proxy and macro feeds are available. COMEX and spot broker prices are not execution quotes.';
   if (isWeekendClosed) {
     marketLabel = 'Spot Gold / COMEX Closed (Weekend)';
     marketNote =
       'Real Spot Gold and COMEX futures are closed for the weekend. Signals below are derived solely from thin 24/7 Binance PAXGUSDT proxy candles.';
+  } else if (sessionBreak) {
+    marketLabel = 'Normal COMEX daily trading break';
+    marketNote = 'Confirmed alerts are blocked during the normal futures session break.';
   } else if (!isSpotOpen) {
-    marketLabel = 'Spot Gold / COMEX Closed (Holiday / Halted)';
+    marketLabel = 'COMEX feed unavailable or stale';
     marketNote =
-      'COMEX Gold futures have no recent ticks (likely a market holiday or halt). Signals below reflect thin 24/7 Binance PAXGUSDT proxy candles only.';
+      'No sufficiently recent COMEX snapshot. Market state is unverified; confirmed alerts are blocked.';
   } else if (isMacroStale) {
     marketLabel = 'Macro Feed Delayed / Closed';
     marketNote =
@@ -740,7 +765,7 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
   if (hydratedMacro) {
     const dxyPct = hydratedMacro.dxy?.changePct ?? 0;
     const tnxPct = hydratedMacro.us10y?.changePct ?? 0;
-    if (isWeekendClosed || isMacroStale) {
+    if (!isSpotOpen || isMacroStale) {
       flowScore = 0;
       flowVal = `DXY ${dxyPct >= 0 ? '+' : ''}${dxyPct.toFixed(2)}% (stale)`;
       flowNote = `Macro closed/stale${formattedLastMacro ? ` (last tick ${formattedLastMacro})` : ''} — excluded from score`;
@@ -788,8 +813,8 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
   const atrPct = price > 0 ? Number(((atr / price) * 100).toFixed(3)) : 0;
   let volumeRatio = 1;
   if (candles.length >= 25) {
-    const recentCompleted = candles.slice(-4, -1);
-    const baseline = candles.slice(-24, -4);
+    const recentCompleted = candles.slice(-3);
+    const baseline = candles.slice(-23, -3);
     const recentAvg =
       recentCompleted.reduce((sum, c) => sum + (Number(c.volume) || 0), 0) / recentCompleted.length;
     const baseAvg =
@@ -804,7 +829,12 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
     interval: cfg.label,
     intervalKey: interval,
     updatedAt: new Date().toISOString(),
-    price: round(price),
+    candleCloseAt: new Date(lastBar.closeTime + 1).toISOString(),
+    candleClose: round(lastBar.close),
+    candleOpen: round(lastBar.open),
+    quoteObservedAt: new Date(ticker.observedAt).toISOString(),
+    quotePrice: round(quotePrice),
+    price: round(quotePrice),
     changePct24h: Number((ticker?.changePct24h || 0).toFixed(2)),
     high24h: round(ticker?.high24h || price),
     low24h: round(ticker?.low24h || price),
@@ -855,13 +885,24 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
   };
 }
 
+let scanInFlight = null;
 export async function runMultiTimeframeScanner() {
+  const cached = getCached('scanner', CACHE_TTL_MS);
+  if (cached) return cached;
+  if (scanInFlight) return scanInFlight;
+  scanInFlight = computeScanner();
+  try { return setCached('scanner', await scanInFlight); }
+  finally { scanInFlight = null; }
+}
+
+async function computeScanner() {
   const results = await Promise.all(
     ['XAUUSD'].map(async (asset) => {
       const timeframes = await Promise.all(
         SUPPORTED_INTERVALS.map(async (iv) => {
           const sig = await analyzeAssetSignal(asset, iv);
           return {
+            signal: sig,
             intervalKey: iv,
             interval: sig.interval,
             price: sig.price,

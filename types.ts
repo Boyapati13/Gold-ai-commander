@@ -74,6 +74,11 @@ export interface LiveSignal {
   interval: string;
   intervalKey: string;
   updatedAt: string;
+  candleCloseAt?: string;
+  candleClose?: number;
+  candleOpen?: number;
+  quoteObservedAt?: string;
+  quotePrice?: number;
   price: number;
   changePct24h: number;
   high24h: number;
@@ -144,6 +149,7 @@ export interface SignalFormulaGate {
 export interface SignalFormulaResult {
   decision: FormulaDecision;
   actionable: boolean;
+  confirmed: boolean;
   dispatchScore: number;
   maxScore: number;
   threshold: number;
@@ -194,6 +200,7 @@ export interface NewsAlertsResponse {
 }
 
 export interface ScannerTimeframeCell {
+  signal?: LiveSignal;
   intervalKey: string;
   interval: string;
   price: number;
@@ -216,6 +223,9 @@ export interface ScannerResponse {
 }
 
 export interface SignalAlertEntry {
+  confirmed?: boolean;
+  candleCloseAt?: string;
+  dispatchScore?: number;
   id: string;
   timestamp: string;
   asset: AssetSymbol;
@@ -392,4 +402,18 @@ export interface BacktestResponse {
   buyAndHoldPct: number;
   topStrategyId: string;
   results: BacktestStrategyResult[];
+}
+
+export interface EconomicEvent {
+  id: string;
+  title: string;
+  category: string;
+  time: string;
+  source: string;
+  url: string;
+}
+export interface EconomicCalendarResponse {
+  updatedAt: string;
+  sources: { source: string; url: string; ok: boolean }[];
+  events: EconomicEvent[];
 }

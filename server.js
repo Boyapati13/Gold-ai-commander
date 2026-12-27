@@ -5,6 +5,8 @@ import { fileURLToPath } from 'url';
 import { analyzeAssetSignal, runMultiTimeframeScanner } from './signalEngine.js';
 import { runBacktestComparison } from './backtestEngine.js';
 import { fetchGoldNewsAlerts } from './newsEngine.js';
+import { fetchEconomicCalendar } from './economicCalendar.js';
+import { startAlertMonitor } from './alertMonitor.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,23 +19,13 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
 
-const lastGood = {
-  live: new Map(),
-  scanner: null,
-  news: null,
-};
-
 app.get('/api/signals/live', async (req, res) => {
   const interval = typeof req.query.interval === 'string' ? req.query.interval : '15m';
+  if (!['5m', '15m', '1h', '4h', '1d'].includes(interval)) return res.status(400).json({ error: 'Unsupported interval' });
   try {
     const signal = await analyzeAssetSignal('XAUUSD', interval);
-    lastGood.live.set(interval, signal);
     res.json(signal);
   } catch (error) {
-    const fallback = lastGood.live.get(interval);
-    if (fallback) {
-      return res.json(fallback);
-    }
     res.status(502).json({ error: error?.message || 'Unable to fetch live signal data.' });
   }
 });
@@ -41,12 +33,8 @@ app.get('/api/signals/live', async (req, res) => {
 app.get('/api/signals/scanner', async (req, res) => {
   try {
     const data = await runMultiTimeframeScanner();
-    lastGood.scanner = data;
     res.json(data);
   } catch (error) {
-    if (lastGood.scanner) {
-      return res.json(lastGood.scanner);
-    }
     res.status(502).json({ error: error?.message || 'Unable to run multi-timeframe scanner.' });
   }
 });
@@ -55,15 +43,17 @@ app.get('/api/news/alerts', async (req, res) => {
   try {
     const force = req.query.force === '1' || req.query.force === 'true';
     const data = await fetchGoldNewsAlerts(force);
-    if (data?.alerts?.length > 0 || !lastGood.news) {
-      lastGood.news = data;
-    }
-    res.json(data?.alerts?.length > 0 ? data : lastGood.news || data);
+    res.json(data);
   } catch (error) {
-    if (lastGood.news) {
-      return res.json(lastGood.news);
-    }
     res.status(502).json({ error: error?.message || 'Unable to fetch live Gold news alerts.' });
+  }
+});
+
+app.get('/api/news/calendar', async (req, res) => {
+  try {
+    res.json(await fetchEconomicCalendar());
+  } catch {
+    res.status(502).json({ error: 'Economic calendar unavailable' });
   }
 });
 
@@ -158,5 +148,7 @@ app.get('*', (req, res) => {
 });
 
 app.listen(port, '0.0.0.0', () => {
+  const stopMonitor = startAlertMonitor();
+  if (stopMonitor) console.log('Optional Telegram signal/news monitor enabled');
   console.log(`Aurum Gold Desk server running on port ${port}`);
 });

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.env.*
+android/
+*.apk
+__pycache__/
+*.pyc

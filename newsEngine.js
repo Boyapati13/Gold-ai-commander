@@ -114,7 +114,7 @@ function parseRssItems(xml, feedMeta) {
     if (!Number.isFinite(ts) && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(rawDate.trim())) {
       ts = Date.parse(`${rawDate.trim().replace(' ', 'T')}Z`);
     }
-    if (!Number.isFinite(ts)) ts = Date.now();
+    if (!Number.isFinite(ts) || ts > Date.now() + 60_000) continue;
 
     items.push({
       title,
@@ -274,9 +274,9 @@ function buildNewsPayload(rawItems, activeSources, nowMs) {
   const bias = netScore >= 20 ? 'BULLISH' : netScore <= -20 ? 'BEARISH' : 'NEUTRAL';
   const actionLabel =
     netScore >= 25
-      ? 'BUY NEWS BIAS'
+      ? 'BULLISH HEADLINE BIAS'
       : netScore <= -25
-        ? 'SELL NEWS BIAS'
+        ? 'BEARISH HEADLINE BIAS'
         : 'MIXED / NEUTRAL';
 
   const summaryNote =
@@ -362,7 +362,7 @@ export async function fetchGoldNewsAlertsClient(force = false) {
           const url = safeUrl(it.link || '');
           const rawDate = String(it.pubDate || '');
           let ts = Date.parse(rawDate.includes(' ') && !rawDate.includes('T') ? `${rawDate.replace(' ', 'T')}Z` : rawDate);
-          if (!Number.isFinite(ts)) ts = nowMs;
+          if (!Number.isFinite(ts) || ts > nowMs + 60_000) return null;
           let cleanTitle = title;
           if (feed.id.startsWith('gnews_') && source && cleanTitle.endsWith(` - ${source}`)) {
             cleanTitle = cleanTitle.slice(0, -(source.length + 3)).trim();

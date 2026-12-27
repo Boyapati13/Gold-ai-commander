@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Calculator, Menu } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import SignalsView from './components/SignalsView';
@@ -65,9 +65,9 @@ const App: React.FC = () => {
     }
   }, [alertLog]);
 
-  const handleRecordAlert = (entry: SignalAlertEntry) => {
-    setAlertLog((prev) => [entry, ...prev].slice(0, 50));
-  };
+  const handleRecordAlert = useCallback((entry: SignalAlertEntry) => {
+    setAlertLog((prev) => prev.some(a => a.id === entry.id) ? prev : [entry, ...prev].slice(0, 50));
+  }, []);
 
   const handleSendSignalToCalculator = (signal: LiveSignal) => {
     setCalculatorPrefill({
@@ -140,7 +140,7 @@ const App: React.FC = () => {
         </header>
 
         <main className="flex-1 overflow-y-auto bg-[#0b0e12]">
-          {activeSection === 'SIGNALS' && (
+          <div className={activeSection === 'SIGNALS' ? '' : 'hidden'}>
             <SignalsView
               alertLog={alertLog}
               onRecordAlert={handleRecordAlert}
@@ -148,7 +148,7 @@ const App: React.FC = () => {
               onSendSignalToCalculator={handleSendSignalToCalculator}
               onOpenChart={() => setActiveSection('OVERVIEW')}
             />
-          )}
+          </div>
 
           {activeSection === 'OVERVIEW' && <OverviewView />}
 

@@ -173,18 +173,10 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
                 Formula Trigger Rule
               </div>
               <div className="text-[11px] text-slate-400">
-                High-conviction mode triggers only on 7-gate SEND SIGNAL with 0 hard blocks.
+                Only fresh, confirmed setups can trigger trade alerts. Unconfirmed scanner verdicts are watchlist context.
               </div>
             </div>
-            <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.highConvictionOnly}
-                onChange={(e) => update('highConvictionOnly', e.target.checked)}
-                className="h-4 w-4 rounded accent-amber-400"
-              />
-              <span>High-Conviction Only</span>
-            </label>
+
           </div>
 
           <label className="block space-y-1.5">
@@ -196,7 +188,7 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
             </div>
             <input
               type="range"
-              min={50}
+              min={70}
               max={95}
               step={5}
               value={settings.minDispatchScore}
@@ -212,7 +204,7 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
               Breaking News Audio Chime
             </div>
             <p className="mt-1 text-[11px] text-slate-400">
-              When enabled, also plays your custom BUY/SELL tone for brand-new HIGH-impact Fed, USD, or geopolitical Gold news alerts.
+              Play a distinct non-directional news tone for high-impact headlines and scheduled US release countdowns.
             </p>
           </div>
           <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">

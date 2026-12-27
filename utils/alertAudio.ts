@@ -11,7 +11,7 @@ export interface AlertSoundSettings {
   buyPitchHz: number; // 330 to 1046
   sellPitchHz: number; // 196 to 659
   highConvictionOnly: boolean;
-  minDispatchScore: number; // 50 to 95
+  minDispatchScore: number; // 70 to 95
   newsAlertsEnabled: boolean;
 }
 
@@ -118,7 +118,7 @@ export function loadAlertSoundSettings(): AlertSoundSettings {
       volume: Math.max(0.05, Math.min(1, Number(parsed.volume ?? DEFAULT_ALERT_SOUND_SETTINGS.volume))),
       buyPitchHz: Math.max(330, Math.min(1046, Number(parsed.buyPitchHz ?? DEFAULT_ALERT_SOUND_SETTINGS.buyPitchHz))),
       sellPitchHz: Math.max(196, Math.min(659, Number(parsed.sellPitchHz ?? DEFAULT_ALERT_SOUND_SETTINGS.sellPitchHz))),
-      minDispatchScore: Math.max(50, Math.min(95, Number(parsed.minDispatchScore ?? DEFAULT_ALERT_SOUND_SETTINGS.minDispatchScore))),
+      minDispatchScore: Math.max(70, Math.min(95, Number(parsed.minDispatchScore ?? DEFAULT_ALERT_SOUND_SETTINGS.minDispatchScore))),
       repeatCount: ([1, 2, 3].includes(Number(parsed.repeatCount))
         ? Number(parsed.repeatCount)
         : 1) as 1 | 2 | 3,
@@ -279,4 +279,18 @@ export async function playCustomAlertSound(
   } catch {
     return false;
   }
+}
+
+// Distinct single news notification beep; never sounds like a BUY/SELL sequence.
+export async function playNewsChime(): Promise<boolean> {
+  try {
+    const settings = loadAlertSoundSettings();
+    if (!settings.enabled || !settings.newsAlertsEnabled) return false;
+    const graph = ensureAudioGraph();
+    if (!graph) return false;
+    if (graph.ctx.state === 'suspended') await graph.ctx.resume();
+    if (graph.ctx.state !== 'running') return false;
+    scheduleNote(graph.ctx, graph.destination, 880, graph.ctx.currentTime + 0.02, 0.25, 'sine', settings.volume * 0.5);
+    return true;
+  } catch { return false; }
 }

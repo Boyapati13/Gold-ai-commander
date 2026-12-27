@@ -1,4 +1,5 @@
-import { AssetSymbol, BacktestResponse, LiveSignal, NewsAlertsResponse, ScannerResponse } from '../types';
+import { fetchEconomicCalendar } from '../economicCalendar.js';
+import { AssetSymbol, BacktestResponse, EconomicCalendarResponse, LiveSignal, NewsAlertsResponse, ScannerResponse } from '../types';
 import { analyzeAssetSignal, runMultiTimeframeScanner } from '../signalEngine.js';
 import { runBacktestComparison } from '../backtestEngine.js';
 import {
@@ -92,4 +93,10 @@ export async function runBacktest(params: {
 // Crisp customizable Web Audio API alert chime (respects saved user presets, pitch, volume, waveform, and repeat count)
 export function playSignalChime(direction: 'BUY' | 'SELL') {
   playCustomAlertSound(direction);
+}
+
+export async function fetchCalendar(force = false): Promise<EconomicCalendarResponse> {
+  const api = await tryApiJson<EconomicCalendarResponse>('/api/news/calendar');
+  if (api && api.sources?.some(s => s.ok)) return api;
+  return fetchEconomicCalendar(force);
 }

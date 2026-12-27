@@ -106,8 +106,10 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
     }
 
     // Gold: 1 standard lot = 100 oz -> $1 move = $100 per lot
-    const oz = riskDollars / stopDistance;
-    const lots = oz / 100;
+    // Round down to a typical 0.01-lot step, never round risk upward.
+    const lots = Math.floor(riskDollars / stopDistance + 1e-8) / 100;
+    const oz = lots * 100;
+    const plannedRisk = oz * stopDistance;
     const notional = oz * entry;
     const marginRequired = leverage > 0 ? notional / leverage : notional;
     const grossReward = oz * targetDistance;
@@ -116,7 +118,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
 
     return {
       validDirection,
-      riskDollars,
+      riskDollars: plannedRisk,
       stopDistance,
       stopPct: (stopDistance / entry) * 100,
       stopPips,
@@ -145,7 +147,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
   const checkedCount = activeChecklist.filter((item) => checked[item]).length;
 
   const handleSaveToJournal = () => {
-    if (!calc) return;
+    if (!calc || !calc.validDirection || calc.size <= 0) return;
     const trade: JournalTrade = {
       id: `tr-${Date.now()}`,
       date: new Date().toISOString().slice(0, 10),
@@ -456,7 +458,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
 
           <button
             onClick={handleSaveToJournal}
-            disabled={!calc || !calc.validDirection}
+            disabled={!calc || !calc.validDirection || calc.size <= 0}
             className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />

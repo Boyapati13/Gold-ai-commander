@@ -16,7 +16,6 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
-  fetchLiveSignal,
   fetchSignalScanner,
 } from '../services/signalService';
 import {
@@ -32,6 +31,8 @@ import {
 } from '../utils/alertAudio';
 import AlertSoundSettingsPanel from './AlertSoundSettingsPanel';
 import LiveNewsAlertsPanel from './LiveNewsAlertsPanel';
+import EconomicCalendarPanel from './EconomicCalendarPanel';
+import { collectConfirmedAlerts } from '../utils/confirmedAlerts.js';
 import TimesFmPanel from './TimesFmPanel';
 import TimesFmBacktestSection from './TimesFmBacktestSection';
 import {
@@ -124,7 +125,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   const [lastTriggeredNotice, setLastTriggeredNotice] = useState<string | null>(null);
 
   const [scanner, setScanner] = useState<ScannerResponse | null>(null);
-  const [liveSignal, setLiveSignal] = useState<LiveSignal | null>(null);
+  const [clock, setClock] = useState(Date.now());
+  const liveSignal = scanner?.assets?.find(a => a.asset === activeAsset)?.timeframes.find(t => t.intervalKey === selectedInterval)?.signal ?? null;
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,9 +141,10 @@ const SignalsView: React.FC<SignalsViewProps> = ({
     interval: string;
   } | null>(null);
 
-  // Track last verdict & formula high-conviction state so alerts trigger strictly on new transitions
-  const lastVerdictsRef = useRef<Record<string, SignalVerdict>>({});
-  const lastFormulaTriggerRef = useRef<Record<string, string>>({});
+  // The full scanner snapshot is shared by the UI and dispatch evaluator.
+  const formulaState = useRef<Record<string, string>>({});
+  const seenAlerts = useRef(new Set(alertLog.map(a => a.id)));
+  const busy = useRef(false);
   const audioSettingsRef = useRef<AlertSoundSettings>(audioSettings);
 
   useEffect(() => {
@@ -149,77 +152,53 @@ const SignalsView: React.FC<SignalsViewProps> = ({
     saveAlertSoundSettings(audioSettings);
   }, [audioSettings]);
 
+  useEffect(() => {
+    const id = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const handleUpdateAudioSettings = (next: AlertSoundSettings) => {
     setAudioSettings(next);
   };
 
   const refreshAll = useCallback(
-    async (asset: AssetSymbol, interval: string, initial = false) => {
+    async (_asset: AssetSymbol, _interval: string, initial = false) => {
+      if (busy.current) return;
+      busy.current = true;
       if (initial) setIsLoading(true);
       else setIsRefreshing(true);
       setError(null);
       try {
-        const [sig, scan] = await Promise.all([
-          fetchLiveSignal(asset, interval),
-          fetchSignalScanner(),
-        ]);
-        setLiveSignal(sig);
+        const scan = await fetchSignalScanner();
         setScanner(scan);
-
+        setClock(Date.now());
         const audioCfg = audioSettingsRef.current;
-
-        // 1. High-conviction 7-gate formula transition check for active XAU/USD signal
-        const formulaEval = evaluateSignalFormula(sig, scan);
-        const formulaKey = `${sig.asset}:${sig.intervalKey}`;
-        const isFormulaBuySell =
-          formulaEval.decision === 'SEND SIGNAL' &&
-          formulaEval.blockers.length === 0 &&
-          formulaEval.dispatchScore >= audioCfg.minDispatchScore;
-        const formulaDir: 'BUY' | 'SELL' = sig.direction === 'SHORT' ? 'SELL' : 'BUY';
-        const nextFormulaState = isFormulaBuySell ? `SEND:${formulaDir}` : 'HOLD';
-        const prevFormulaState = lastFormulaTriggerRef.current[formulaKey];
-        lastFormulaTriggerRef.current[formulaKey] = nextFormulaState;
-
-        if (prevFormulaState && prevFormulaState !== nextFormulaState && isFormulaBuySell) {
-          setLastTriggeredNotice(
-            `High-conviction ${formulaDir} signal triggered on ${sig.interval} (Formula ${formulaEval.dispatchScore}/100)`
-          );
-          if (audioCfg.enabled) {
-            playCustomAlertSound(formulaDir, audioCfg);
-          }
-          window.setTimeout(() => setLastTriggeredNotice(null), 8000);
-        }
-
-        // 2. Check every scanned cell for a newly triggered BUY/SELL verdict transition
-        for (const a of scan.assets) {
-          for (const tf of a.timeframes) {
-            const key = `${a.asset}:${tf.intervalKey}`;
-            const prev = lastVerdictsRef.current[key];
-            lastVerdictsRef.current[key] = tf.verdict;
-
-            const isActionable = tf.verdict !== 'NEUTRAL';
-            if (prev && prev !== tf.verdict && isActionable) {
-              onRecordAlert({
-                id: `sig-${Date.now()}-${a.asset}-${tf.intervalKey}`,
-                timestamp: new Date().toISOString(),
-                asset: a.asset,
-                interval: tf.interval,
-                verdict: tf.verdict,
-                score: tf.score,
-                price: tf.price,
-                strategy: tf.matchedStrategy,
-                stopLoss: tf.levels.stopLoss,
-                tp2: tf.levels.tp2,
-              });
-              if (audioCfg.enabled && !audioCfg.highConvictionOnly) {
-                playCustomAlertSound(tf.verdict.includes('BUY') ? 'BUY' : 'SELL', audioCfg);
-              }
-            }
+        const batch = collectConfirmedAlerts(scan, formulaState.current, audioCfg.minDispatchScore);
+        formulaState.current = batch.state;
+        let played = false;
+        for (const alert of batch.alerts) {
+          if (seenAlerts.current.has(alert.id)) continue;
+          seenAlerts.current.add(alert.id);
+          const sig = alert.signal;
+          onRecordAlert({
+            id: alert.id, timestamp: new Date().toISOString(), asset: sig.asset,
+            interval: sig.interval, verdict: sig.verdict, score: sig.score,
+            price: sig.levels.entry, strategy: sig.matchedStrategy, stopLoss: sig.levels.stopLoss,
+            tp2: sig.levels.tp2, confirmed: true, candleCloseAt: sig.candleCloseAt,
+            dispatchScore: alert.result.dispatchScore,
+          });
+          setLastTriggeredNotice(`Confirmed ${alert.direction} proxy setup · ${sig.interval} · ${alert.result.dispatchScore}/100. Verify broker price before trading.`);
+          if (audioCfg.enabled && !played) {
+            playCustomAlertSound(alert.direction, audioCfg);
+            played = true;
           }
         }
+        if (played || batch.alerts.length) window.setTimeout(() => setLastTriggeredNotice(null), 8000);
       } catch (err: any) {
         setError(err?.message || 'Unable to fetch real-time market signals.');
+        setScanner(null); // Never show cached trade levels as current after a failed scan.
       } finally {
+        busy.current = false;
         setIsLoading(false);
         setIsRefreshing(false);
       }
@@ -227,22 +206,15 @@ const SignalsView: React.FC<SignalsViewProps> = ({
     [onRecordAlert]
   );
 
-  // Initial load & when activeAsset or interval changes
-  useEffect(() => {
-    refreshAll(activeAsset, selectedInterval, !liveSignal);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeAsset, selectedInterval]);
+  useEffect(() => { refreshAll(activeAsset, selectedInterval, true); }, [refreshAll]);
 
-  // Automatic real-time polling timer
   useEffect(() => {
     if (pollMs <= 0) return;
-    const id = window.setInterval(() => {
-      refreshAll(activeAsset, selectedInterval, false);
-    }, pollMs);
+    const id = window.setInterval(() => refreshAll(activeAsset, selectedInterval), pollMs);
     return () => window.clearInterval(id);
   }, [pollMs, activeAsset, selectedInterval, refreshAll]);
 
-  const formulaResult = liveSignal ? evaluateSignalFormula(liveSignal, scanner) : null;
+  const formulaResult = liveSignal ? evaluateSignalFormula(liveSignal, scanner, clock) : null;
   const formattedSignalMessage =
     liveSignal && formulaResult ? buildSignalMessage(liveSignal, formulaResult) : '';
 
@@ -315,7 +287,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
           <button
             onClick={() => setShowSoundSettings((prev) => !prev)}
-            title="Customize BUY/SELL alert tones, pitch, volume, and formula threshold"
+            title="Customize confirmed alert sounds and formula threshold"
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               showSoundSettings
                 ? 'border-gold-500/40 bg-gold-500/10 text-gold-300'
@@ -336,6 +308,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           </button>
         </div>
       </div>
+
+      <EconomicCalendarPanel compact soundEnabled={audioSettings.enabled && audioSettings.newsAlertsEnabled} />
 
       {showSoundSettings && (
         <AlertSoundSettingsPanel
@@ -534,7 +508,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
               }`}
             >
               {newsSummary.bias === 'BULLISH'
-                ? 'BUY'
+                ? 'BULLISH'
                 : newsSummary.bias === 'BEARISH'
                   ? 'SELL'
                   : 'MIXED'}{' '}
@@ -615,7 +589,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                   </span>
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500">
-                  Source: {liveSignal.dataSource}
+                  Source: {liveSignal.dataSource} · Confirmed candle: {liveSignal.candleCloseAt ? new Date(liveSignal.candleCloseAt).toLocaleString('en-GB', { timeZone: 'Europe/Malta' }) + ' Malta' : 'unverified'}
                 </div>
               </div>
 
@@ -687,8 +661,9 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             {/* Action buttons */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
-                onClick={() => onSendSignalToCalculator(liveSignal)}
-                className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap"
+                disabled={!formulaResult?.actionable}
+                onClick={() => { if (evaluateSignalFormula(liveSignal, scanner).actionable) onSendSignalToCalculator(liveSignal); }}
+                className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Calculator className="h-3.5 w-3.5" />
                 Size &amp; Log This Signal
@@ -702,7 +677,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
-                {copiedSignal ? 'Signal Copied!' : 'Copy Ready Signal'}
+                {copiedSignal ? 'Signal Copied!' : 'Copy Setup / Status'}
               </button>
               <button
                 onClick={() => onOpenChart(liveSignal.asset)}
@@ -719,7 +694,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             <div className="space-y-4">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-100">
-                  Auto-Calculated Levels ({liveSignal.direction})
+                  Indicative Proxy Levels ({liveSignal.direction})
                 </h2>
                 <p className="text-xs text-slate-400">
                   Volatility-adjusted via ATR(14) ={' '}
@@ -1021,7 +996,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
         <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#11161d]">
           {alertLog.length === 0 ? (
             <div className="px-6 py-10 text-center text-xs text-slate-500">
-              Monitoring active feeds. New BUY/SELL transitions detected across 5m, 15m, 1H, 4H, and 1D will appear here automatically.
+              Monitoring active feeds. Only fresh, confirmed setups across 5m, 15m, 1H, 4H, and 1D will appear here automatically.
             </div>
           ) : (
             <table className="w-full min-w-[740px] border-collapse text-left text-xs">
@@ -1047,7 +1022,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                         XAU/USD · {entry.interval}
                       </td>
                       <td className={`px-5 py-3 font-bold whitespace-nowrap ${tone.text}`}>
-                        {entry.verdict} ({entry.score > 0 ? '+' : ''}
+                        {entry.confirmed ? 'Confirmed' : 'Legacy watch'} · {entry.verdict} ({entry.score > 0 ? '+' : ''}
                         {entry.score})
                       </td>
                       <td className="px-5 py-3 text-right font-mono text-slate-100 tabular-nums whitespace-nowrap">
