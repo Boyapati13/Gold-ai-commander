@@ -32,6 +32,7 @@ import {
 } from '../utils/alertAudio';
 import AlertSoundSettingsPanel from './AlertSoundSettingsPanel';
 import LiveNewsAlertsPanel from './LiveNewsAlertsPanel';
+import TimesFmPanel from './TimesFmPanel';
 import {
   AssetSymbol,
   LiveSignal,
@@ -41,7 +42,7 @@ import {
   SignalVerdict,
 } from '../types';
 
-type SignalsTab = 'DISPATCH' | 'NEWS' | 'FACTORS';
+type SignalsTab = 'DISPATCH' | 'NEWS' | 'TIMESFM' | 'FACTORS';
 
 interface SignalsViewProps {
   alertLog: SignalAlertEntry[];
@@ -131,6 +132,11 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   const [showMessagePreview, setShowMessagePreview] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<SignalsTab>('DISPATCH');
   const [newsSummary, setNewsSummary] = useState<NewsAlertsSummary | null>(null);
+  const [timesFmSummary, setTimesFmSummary] = useState<{
+    bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+    expectedMovePct: number;
+    interval: string;
+  } | null>(null);
 
   // Track last verdict & formula high-conviction state so alerts trigger strictly on new transitions
   const lastVerdictsRef = useRef<Record<string, SignalVerdict>>({});
@@ -539,6 +545,33 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
         <button
           role="tab"
+          aria-selected={activeTab === 'TIMESFM'}
+          onClick={() => setActiveTab('TIMESFM')}
+          className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'TIMESFM'
+              ? 'border-gold-400 text-slate-50'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          TimesFM Forecast
+          {timesFmSummary && (
+            <span
+              className={`ml-2 font-mono text-xs tabular-nums ${
+                timesFmSummary.bias === 'BULLISH'
+                  ? 'text-emerald-400'
+                  : timesFmSummary.bias === 'BEARISH'
+                    ? 'text-red-400'
+                    : 'text-gold-300'
+              }`}
+            >
+              {timesFmSummary.expectedMovePct >= 0 ? '+' : ''}
+              {timesFmSummary.expectedMovePct.toFixed(2)}%
+            </span>
+          )}
+        </button>
+
+        <button
+          role="tab"
           aria-selected={activeTab === 'FACTORS'}
           onClick={() => setActiveTab('FACTORS')}
           className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -886,7 +919,15 @@ const SignalsView: React.FC<SignalsViewProps> = ({
         />
       </div>
 
-      {/* Tab 3: Factor Breakdown & Alert Log */}
+      {/* Tab 3: TimesFM 2.5 Foundation-Model Forecast (Boyapati13/timesfm) */}
+      <div className={activeTab === 'TIMESFM' ? 'space-y-6' : 'hidden'}>
+        <TimesFmPanel
+          liveSignal={liveSignal}
+          onSummaryChange={setTimesFmSummary}
+        />
+      </div>
+
+      {/* Tab 4: Factor Breakdown & Alert Log */}
       <div className={activeTab === 'FACTORS' ? 'space-y-6' : 'hidden'}>
       {/* Transparent Indicator & SMC Factor Breakdown */}
       {liveSignal && (

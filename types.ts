@@ -248,6 +248,48 @@ export interface BacktestEquityPoint {
   equity: number;
 }
 
+export interface TimesFmHistoryPoint {
+  time: string;
+  close: number;
+}
+
+export interface TimesFmForecastPoint {
+  step: number;
+  time: string;
+  mean: number;
+  q10: number;
+  q50: number;
+  q90: number;
+}
+
+export interface TimesFmTimeframeForecast {
+  intervalKey: string;
+  interval: string;
+  contextBars: number;
+  horizonBars: number;
+  lastClose: number;
+  lastCandleTime: string;
+  targetTime: string;
+  targetPrice: number;
+  targetQ10: number;
+  targetQ90: number;
+  expectedMoveUsd: number;
+  expectedMovePct: number;
+  bandWidthPct: number;
+  bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  history: TimesFmHistoryPoint[];
+  forecast: TimesFmForecastPoint[];
+}
+
+export interface TimesFmForecastResponse {
+  updatedAt: string;
+  asset: AssetSymbol;
+  symbolLabel: string;
+  model: string;
+  sourceRepo: string;
+  timeframes: Record<string, TimesFmTimeframeForecast>;
+}
+
 export interface BacktestStrategyResult {
   strategyId: string;
   strategyName: string;
