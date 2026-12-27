@@ -18,7 +18,10 @@ import numpy as np
 import torch
 import timesfm
 
-BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
+BINANCE_KLINES_URLS = [
+    "https://data-api.binance.vision/api/v3/klines",
+    "https://api.binance.com/api/v3/klines",
+]
 INTERVAL_CONFIG: dict[str, dict[str, Any]] = {
     "15m": {"label": "15m", "context_bars": 256, "horizon": 16, "step_seconds": 900},
     "1h": {"label": "1H", "context_bars": 256, "horizon": 12, "step_seconds": 3600},
@@ -27,12 +30,22 @@ INTERVAL_CONFIG: dict[str, dict[str, Any]] = {
 
 
 def fetch_paxg_closes(interval: str, limit: int = 256) -> tuple[list[float], list[int]]:
-    url = f"{BINANCE_KLINES_URL}?symbol=PAXGUSDT&interval={interval}&limit={limit}"
-    req = urllib.request.Request(url, headers={"User-Agent": "AurumGoldDesk-TimesFM/1.0"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        rows = json.loads(resp.read().decode("utf-8"))
+    last_err: Exception | None = None
+    rows = None
+    for base in BINANCE_KLINES_URLS:
+        url = f"{base}?symbol=PAXGUSDT&interval={interval}&limit={limit}"
+        req = urllib.request.Request(url, headers={"User-Agent": "AurumGoldDesk-TimesFM/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                rows = json.loads(resp.read().decode("utf-8"))
+            if isinstance(rows, list) and len(rows) >= 64:
+                break
+        except Exception as exc:
+            last_err = exc
+            print(f"Warn: failed fetching {base} ({interval}): {exc}", file=sys.stderr)
+            rows = None
     if not isinstance(rows, list) or len(rows) < 64:
-        raise RuntimeError(f"Insufficient Binance klines for {interval}: got {len(rows) if isinstance(rows, list) else 0}")
+        raise RuntimeError(f"Insufficient Binance klines for {interval}: {last_err or 'no data'}")
     # Drop the still-forming candle so TimesFM forecasts strictly from completed closes
     closed_rows = rows[:-1]
     closes = [float(r[4]) for r in closed_rows]
@@ -42,11 +55,15 @@ def fetch_paxg_closes(interval: str, limit: int = 256) -> tuple[list[float], lis
 
 def load_timesfm_model(max_context: int = 512, max_horizon: int = 32):
     torch.set_float32_matmul_precision("high")
-    model = timesfm.TimesFM_2p5_200M_torch.from_pretrained("google/timesfm-2.5-200m-pytorch")
+    model = timesfm.TimesFM_2p5_200M_torch.from_pretrained(
+        "google/timesfm-2.5-200m-pytorch",
+        torch_compile=False,
+    )
     model.compile(
         timesfm.ForecastConfig(
             max_context=max_context,
             max_horizon=max_horizon,
+            per_core_batch_size=1,
             normalize_inputs=True,
             use_continuous_quantile_head=True,
             force_flip_invariance=True,

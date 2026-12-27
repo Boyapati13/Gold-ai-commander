@@ -19,7 +19,10 @@ import numpy as np
 
 from run_forecast import load_timesfm_model
 
-BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
+BINANCE_KLINES_URLS = [
+    "https://data-api.binance.vision/api/v3/klines",
+    "https://api.binance.com/api/v3/klines",
+]
 
 BACKTEST_CONFIGS: dict[str, dict[str, Any]] = {
     "1h": {
@@ -41,12 +44,22 @@ BACKTEST_CONFIGS: dict[str, dict[str, Any]] = {
 
 def fetch_paxg_history(interval: str, limit: int) -> tuple[list[float], list[int]]:
     capped = min(1000, max(128, limit))
-    url = f"{BINANCE_KLINES_URL}?symbol=PAXGUSDT&interval={interval}&limit={capped}"
-    req = urllib.request.Request(url, headers={"User-Agent": "AurumGoldDesk-TimesFM-Backtest/1.0"})
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        rows = json.loads(resp.read().decode("utf-8"))
+    last_err: Exception | None = None
+    rows = None
+    for base in BINANCE_KLINES_URLS:
+        url = f"{base}?symbol=PAXGUSDT&interval={interval}&limit={capped}"
+        req = urllib.request.Request(url, headers={"User-Agent": "AurumGoldDesk-TimesFM-Backtest/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                rows = json.loads(resp.read().decode("utf-8"))
+            if isinstance(rows, list) and len(rows) >= 280:
+                break
+        except Exception as exc:
+            last_err = exc
+            print(f"Warn: failed fetching {base} ({interval}): {exc}", file=sys.stderr)
+            rows = None
     if not isinstance(rows, list) or len(rows) < 280:
-        raise RuntimeError(f"Insufficient history for {interval}: got {len(rows) if isinstance(rows, list) else 0}")
+        raise RuntimeError(f"Insufficient history for {interval}: {last_err or 'no data'}")
     closed_rows = rows[:-1]
     closes = [float(r[4]) for r in closed_rows]
     timestamps_ms = [int(r[0]) for r in closed_rows]
@@ -57,7 +70,7 @@ def backtest_interval(
     interval_key: str,
     model: Any,
     fee_pct_round_trip: float = 0.08,
-    batch_size: int = 8,
+    batch_size: int = 1,
 ) -> dict[str, Any]:
     cfg = BACKTEST_CONFIGS[interval_key]
     context = int(cfg["context_bars"])
@@ -79,7 +92,7 @@ def backtest_interval(
 
     inputs = [np.asarray(closes[cut - context : cut], dtype=np.float32) for cut in cut_indices]
 
-    # Run TimesFM 2.5 in batches for speed on CPU
+    # Run TimesFM 2.5 matching per_core_batch_size=1 for maximum CPU compatibility
     point_all: list[np.ndarray] = []
     quant_all: list[np.ndarray] = []
     for b in range(0, len(inputs), batch_size):
