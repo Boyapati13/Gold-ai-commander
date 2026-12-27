@@ -1,0 +1,371 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { BarChart3, ExternalLink, RefreshCw } from 'lucide-react';
+import { fetchTimesFmBacktest } from '../services/timesfmService';
+import { TimesFmBacktestInterval, TimesFmBacktestResponse } from '../types';
+
+function fmtUsd(val: number): string {
+  return val.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+const EquityCurveChart: React.FC<{ data: TimesFmBacktestInterval }> = ({ data }) => {
+  const width = 760;
+  const height = 190;
+  const padL = 62;
+  const padR = 16;
+  const padT = 16;
+  const padB = 24;
+
+  const geo = useMemo(() => {
+    const pts = data.equityCurve;
+    if (pts.length < 2) return null;
+    const vals = pts.map((p) => p.equity);
+    const minRaw = Math.min(...vals, 10000);
+    const maxRaw = Math.max(...vals, 10000);
+    const margin = Math.max((maxRaw - minRaw) * 0.14, 25);
+    const minVal = minRaw - margin;
+    const maxVal = maxRaw + margin;
+
+    const xAt = (i: number) =>
+      padL + (i / Math.max(1, pts.length - 1)) * (width - padL - padR);
+    const yAt = (v: number) =>
+      padT + ((maxVal - v) / Math.max(0.01, maxVal - minVal)) * (height - padT - padB);
+
+    const line = pts
+      .map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(p.equity).toFixed(1)}`)
+      .join(' ');
+    const baseY = yAt(10000);
+    const lastEq = pts[pts.length - 1].equity;
+
+    const grid = [0, 0.5, 1].map((t) => {
+      const v = minVal + (maxVal - minVal) * (1 - t);
+      return { y: yAt(v), v };
+    });
+
+    return { line, baseY, lastEq, grid };
+  }, [data]);
+
+  if (!geo) return null;
+  const stroke = geo.lastEq >= 10000 ? '#34d399' : '#f87171';
+
+  return (
+    <div className="overflow-x-auto rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="h-auto w-full min-w-[520px]"
+        role="img"
+        aria-label={`TimesFM 2.5 equity curve for ${data.interval}`}
+      >
+        {geo.grid.map((g, i) => (
+          <g key={i}>
+            <line
+              x1={padL}
+              y1={g.y}
+              x2={width - padR}
+              y2={g.y}
+              stroke="rgba(255,255,255,0.06)"
+              strokeDasharray="3 4"
+            />
+            <text
+              x={padL - 8}
+              y={g.y + 3.5}
+              textAnchor="end"
+              fill="#64748b"
+              fontSize="10"
+              fontFamily="IBM Plex Mono, monospace"
+            >
+              ${g.v.toFixed(0)}
+            </text>
+          </g>
+        ))}
+
+        <line
+          x1={padL}
+          y1={geo.baseY}
+          x2={width - padR}
+          y2={geo.baseY}
+          stroke="rgba(229,190,92,0.35)"
+          strokeDasharray="4 4"
+        />
+
+        <path d={geo.line} fill="none" stroke={stroke} strokeWidth="2.2" strokeLinejoin="round" />
+
+        <text
+          x={padL}
+          y={height - 6}
+          fill="#64748b"
+          fontSize="10"
+          fontFamily="IBM Plex Mono, monospace"
+        >
+          $10,000 start · {data.windows} walk-forward windows (fee {data.feePctRoundTrip}% RT)
+        </text>
+      </svg>
+    </div>
+  );
+};
+
+const TimesFmBacktestSection: React.FC = () => {
+  const [data, setData] = useState<TimesFmBacktestResponse | null>(null);
+  const [selectedTf, setSelectedTf] = useState<string>('1h');
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchTimesFmBacktest();
+      setData(res);
+      const keys = Object.keys(res.timeframes);
+      if (keys.length > 0 && !res.timeframes[selectedTf]) {
+        setSelectedTf(keys[0]);
+      }
+    } catch (err: any) {
+      setData(null);
+      setError(err?.message || 'Unable to fetch TimesFM backtest report.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedTf]);
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const active = data?.timeframes?.[selectedTf] || null;
+  const notPublished = error?.startsWith('BACKTEST_NOT_PUBLISHED');
+
+  return (
+    <section className="rounded-xl border border-white/[0.08] bg-[#11161d] p-6 space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <BarChart3 className="h-4 w-4 text-gold-400" />
+            <h2 className="font-display text-base font-semibold text-slate-100">
+              TimesFM 2.5 Walk-Forward Backtest
+            </h2>
+            <span className="font-mono text-[11px] text-slate-400">
+              Zero-Leakage Out-of-Sample
+            </span>
+          </div>
+          <p className="text-xs text-slate-400">
+            Tests real <code className="text-slate-300">TimesFM_2p5_200M_torch</code> directional hit rate, q10–q90 calibration, and simulated fee-adjusted returns on past closed Gold candles.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={load}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/35 bg-gold-500/10 px-3 py-2 text-xs font-medium text-gold-300 transition-colors hover:bg-gold-500/20 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
+      </div>
+
+      {loading && !data && (
+        <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] px-5 py-8 text-center text-xs text-slate-400">
+          Loading TimesFM 2.5 backtest results...
+        </div>
+      )}
+
+      {error && !data && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-5 space-y-3">
+          <div className="text-sm font-semibold text-amber-300">
+            {notPublished
+              ? 'Waiting for first TimesFM 2.5 backtest run'
+              : 'TimesFM backtest report unavailable'}
+          </div>
+          <p className="text-xs leading-relaxed text-slate-300">
+            {notPublished
+              ? 'No simulated/fake numbers are shown. Push the latest workflow to GitHub, open Actions → "Run TimesFM 2.5 Walk-Forward Backtest" → Run workflow. Once finished (~3–4 min on CPU), real 1H & 4H hit-rate, calibration, and P&L curves appear here automatically.'
+              : error}
+          </p>
+          <a
+            href="https://github.com/Boyapati13/Gold-ai-commander/actions"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-3.5 py-2 text-xs font-semibold text-[#0b0e12] hover:bg-gold-400"
+          >
+            Open GitHub Actions
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      )}
+
+      {data && active && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {Object.values(data.timeframes).map((tf) => {
+                const isSelected = tf.intervalKey === active.intervalKey;
+                return (
+                  <button
+                    key={tf.intervalKey}
+                    type="button"
+                    onClick={() => setSelectedTf(tf.intervalKey)}
+                    className={`rounded-lg border px-3 py-1.5 font-mono text-xs font-medium transition-colors ${
+                      isSelected
+                        ? 'border-gold-500/50 bg-gold-500/15 text-gold-300'
+                        : 'border-white/[0.08] bg-[#0b0e12] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {tf.interval} · Hit {tf.directionalHitRatePct.toFixed(1)}% · Net{' '}
+                    {tf.netReturnPct >= 0 ? '+' : ''}
+                    {tf.netReturnPct.toFixed(2)}%
+                  </button>
+                );
+              })}
+            </div>
+            <div className="font-mono text-[11px] text-slate-500 tabular-nums">
+              {active.startTime.slice(0, 10)} → {active.endTime.slice(0, 10)}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
+              <div className="text-[11px] text-slate-500">Directional Hit Rate</div>
+              <div
+                className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                  active.directionalHitRatePct >= 55
+                    ? 'text-emerald-400'
+                    : active.directionalHitRatePct >= 48
+                      ? 'text-gold-300'
+                      : 'text-red-400'
+                }`}
+              >
+                {active.directionalHitRatePct.toFixed(1)}%
+              </div>
+              <div className="text-[10px] text-slate-500">{active.windows} windows</div>
+            </div>
+
+            <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
+              <div className="text-[11px] text-slate-500">q10–q90 Coverage</div>
+              <div className="mt-1 font-mono text-lg font-bold text-slate-100 tabular-nums">
+                {active.bandCoveragePct.toFixed(1)}%
+              </div>
+              <div className="text-[10px] text-slate-500">Target ≈ 80%</div>
+            </div>
+
+            <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
+              <div className="text-[11px] text-slate-500">Net Return (after fees)</div>
+              <div
+                className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                  active.netReturnPct >= 0 ? 'text-emerald-400' : 'text-red-400'
+                }`}
+              >
+                {active.netReturnPct >= 0 ? '+' : ''}
+                {active.netReturnPct.toFixed(2)}%
+              </div>
+              <div className="text-[10px] text-slate-500 tabular-nums">
+                B&amp;H {active.buyHoldReturnPct >= 0 ? '+' : ''}
+                {active.buyHoldReturnPct.toFixed(2)}%
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
+              <div className="text-[11px] text-slate-500">Profit Factor / WR</div>
+              <div className="mt-1 font-mono text-lg font-bold text-slate-100 tabular-nums">
+                {active.profitFactor.toFixed(2)}
+              </div>
+              <div className="text-[10px] text-slate-500 tabular-nums">
+                {active.tradesTaken} trades · {active.winRatePct.toFixed(1)}% WR
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
+              <div className="text-[11px] text-slate-500">MAE / Max DD</div>
+              <div className="mt-1 font-mono text-lg font-bold text-slate-100 tabular-nums">
+                ${fmtUsd(active.maeUsd)}
+              </div>
+              <div className="text-[10px] text-slate-500 tabular-nums">
+                MAPE {active.mapePct.toFixed(2)}% · DD {active.maxDrawdownPct.toFixed(2)}%
+              </div>
+            </div>
+          </div>
+
+          <EquityCurveChart data={active} />
+
+          <div className="overflow-x-auto rounded-lg border border-white/[0.06] bg-[#0b0e12]">
+            <table className="w-full min-w-[700px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-white/[0.08] text-slate-400">
+                  <th className="px-4 py-2.5 font-medium">Entry (UTC)</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Entry</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Predicted q50</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Actual Exit</th>
+                  <th className="px-4 py-2.5 font-medium">Signal</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Trade Return</th>
+                  <th className="px-4 py-2.5 font-medium">In q10–q90?</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {active.windowsDetail.slice(-12).reverse().map((w, idx) => (
+                  <tr key={idx} className="hover:bg-white/[0.02]">
+                    <td className="px-4 py-2 font-mono text-slate-400 whitespace-nowrap">
+                      {w.entryTime.slice(5, 16).replace('T', ' ')}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono text-slate-200 tabular-nums">
+                      ${fmtUsd(w.entryPrice)}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono text-gold-300 tabular-nums">
+                      ${fmtUsd(w.predQ50)}{' '}
+                      <span className="text-[10px] text-slate-500">
+                        ({w.predMovePct >= 0 ? '+' : ''}
+                        {w.predMovePct.toFixed(2)}%)
+                      </span>
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono text-slate-100 tabular-nums">
+                      ${fmtUsd(w.actualExit)}{' '}
+                      <span className="text-[10px] text-slate-500">
+                        ({w.actualMovePct >= 0 ? '+' : ''}
+                        {w.actualMovePct.toFixed(2)}%)
+                      </span>
+                    </td>
+                    <td
+                      className={`px-4 py-2 font-mono font-semibold ${
+                        w.signal === 'LONG'
+                          ? 'text-emerald-400'
+                          : w.signal === 'SHORT'
+                            ? 'text-red-400'
+                            : 'text-slate-500'
+                      }`}
+                    >
+                      {w.signal}
+                    </td>
+                    <td
+                      className={`px-4 py-2 text-right font-mono font-semibold tabular-nums ${
+                        w.signal === 'SKIP'
+                          ? 'text-slate-500'
+                          : w.tradeRetPct >= 0
+                            ? 'text-emerald-400'
+                            : 'text-red-400'
+                      }`}
+                    >
+                      {w.signal === 'SKIP'
+                        ? '—'
+                        : `${w.tradeRetPct >= 0 ? '+' : ''}${w.tradeRetPct.toFixed(2)}%`}
+                    </td>
+                    <td
+                      className={`px-4 py-2 font-mono text-[11px] ${
+                        w.inBand ? 'text-emerald-400' : 'text-red-400'
+                      }`}
+                    >
+                      {w.inBand ? 'YES' : 'MISS'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+export default TimesFmBacktestSection;

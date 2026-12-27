@@ -290,6 +290,62 @@ export interface TimesFmForecastResponse {
   timeframes: Record<string, TimesFmTimeframeForecast>;
 }
 
+export interface TimesFmBacktestEquityPoint {
+  time: string;
+  equity: number;
+}
+
+export interface TimesFmBacktestWindow {
+  entryTime: string;
+  exitTime: string;
+  entryPrice: number;
+  predQ50: number;
+  predQ10: number;
+  predQ90: number;
+  actualExit: number;
+  predMovePct: number;
+  actualMovePct: number;
+  signal: 'LONG' | 'SHORT' | 'SKIP';
+  tradeRetPct: number;
+  inBand: boolean;
+}
+
+export interface TimesFmBacktestInterval {
+  intervalKey: string;
+  interval: string;
+  contextBars: number;
+  horizonBars: number;
+  windows: number;
+  thresholdPct: number;
+  feePctRoundTrip: number;
+  directionalHitRatePct: number;
+  bandCoveragePct: number;
+  maeUsd: number;
+  mapePct: number;
+  tradesTaken: number;
+  wins: number;
+  losses: number;
+  winRatePct: number;
+  profitFactor: number;
+  netReturnPct: number;
+  buyHoldReturnPct: number;
+  maxDrawdownPct: number;
+  startTime: string;
+  endTime: string;
+  equityCurve: TimesFmBacktestEquityPoint[];
+  windowsDetail: TimesFmBacktestWindow[];
+}
+
+export interface TimesFmBacktestResponse {
+  updatedAt: string;
+  asset: AssetSymbol;
+  symbolLabel: string;
+  model: string;
+  sourceRepo: string;
+  methodology: string;
+  timeframes: Record<string, TimesFmBacktestInterval>;
+}
+
 export interface BacktestStrategyResult {
   strategyId: string;
   strategyName: string;

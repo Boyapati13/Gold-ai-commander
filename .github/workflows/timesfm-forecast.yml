@@ -2,8 +2,14 @@ name: Run TimesFM 2.5 Gold Forecast
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main, master ]
   schedule:
     - cron: '0 * * * *' # Every hour UTC
+
+concurrency:
+  group: timesfm-data-publish
+  cancel-in-progress: false
 
 jobs:
   forecast:
@@ -36,13 +42,18 @@ jobs:
         run: |
           python timesfm_service/run_forecast.py --output /tmp/forecast.json --intervals 15m,1h,4h
 
-      - name: Publish forecast.json to timesfm-data branch
+      - name: Publish forecast.json to timesfm-data branch (preserving backtest.json)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan timesfm-data
-          git rm -rf .
+          if git ls-remote --exit-code --heads origin timesfm-data >/dev/null 2>&1; then
+            git fetch origin timesfm-data
+            git checkout -B timesfm-data origin/timesfm-data
+          else
+            git checkout --orphan timesfm-data
+            git rm -rf .
+          fi
           cp /tmp/forecast.json forecast.json
           git add forecast.json
           git commit -m "chore: update TimesFM 2.5 Gold forecast"
-          git push origin timesfm-data --force
+          git push origin timesfm-data

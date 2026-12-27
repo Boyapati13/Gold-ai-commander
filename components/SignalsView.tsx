@@ -33,6 +33,7 @@ import {
 import AlertSoundSettingsPanel from './AlertSoundSettingsPanel';
 import LiveNewsAlertsPanel from './LiveNewsAlertsPanel';
 import TimesFmPanel from './TimesFmPanel';
+import TimesFmBacktestSection from './TimesFmBacktestSection';
 import {
   AssetSymbol,
   LiveSignal,
@@ -925,6 +926,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           liveSignal={liveSignal}
           onSummaryChange={setTimesFmSummary}
         />
+        <TimesFmBacktestSection />
       </div>
 
       {/* Tab 4: Factor Breakdown & Alert Log */}

@@ -19,7 +19,7 @@ export const ALERT_SOUND_STORAGE_KEY = 'aurum_gold_audio_settings_v1';
 
 export const DEFAULT_ALERT_SOUND_SETTINGS: AlertSoundSettings = {
   enabled: false,
-  volume: 0.6,
+  volume: 0.75,
   buyPreset: 'chime',
   sellPreset: 'bell',
   waveform: 'sine',
@@ -51,29 +51,58 @@ export const WAVEFORM_OPTIONS: Array<{ id: AlertWaveform; label: string }> = [
 ];
 
 let sharedCtx: AudioContext | null = null;
+let sharedCompressor: DynamicsCompressorNode | null = null;
 
-function getAudioContext(): AudioContext | null {
+function ensureAudioGraph(): { ctx: AudioContext; destination: AudioNode } | null {
   if (typeof window === 'undefined') return null;
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!AudioCtx) return null;
+
   if (!sharedCtx || sharedCtx.state === 'closed') {
     sharedCtx = new AudioCtx();
+    sharedCompressor = null;
   }
-  if (sharedCtx.state === 'suspended') {
-    sharedCtx.resume().catch(() => {
-      // Ignore autoplay blocks until user interacts
-    });
+
+  if (!sharedCompressor) {
+    const comp = sharedCtx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-12, sharedCtx.currentTime);
+    comp.knee.setValueAtTime(18, sharedCtx.currentTime);
+    comp.ratio.setValueAtTime(6, sharedCtx.currentTime);
+    comp.attack.setValueAtTime(0.005, sharedCtx.currentTime);
+    comp.release.setValueAtTime(0.15, sharedCtx.currentTime);
+    comp.connect(sharedCtx.destination);
+    sharedCompressor = comp;
   }
-  return sharedCtx;
+
+  return { ctx: sharedCtx, destination: sharedCompressor };
 }
 
-export function unlockAudioContext(): void {
+function playSilentUnlockPulse(ctx: AudioContext): void {
   try {
-    getAudioContext();
+    const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
   } catch {
-    // Ignore unsupported audio contexts
+    // Ignore unlock pulse errors
+  }
+}
+
+export async function unlockAudioContext(): Promise<boolean> {
+  try {
+    const graph = ensureAudioGraph();
+    if (!graph) return false;
+    const { ctx } = graph;
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    playSilentUnlockPulse(ctx);
+    return ctx.state === 'running';
+  } catch {
+    return false;
   }
 }
 
@@ -123,13 +152,13 @@ function scheduleNote(
   osc.frequency.setValueAtTime(freq, startTime);
 
   gain.gain.setValueAtTime(0.0001, startTime);
-  gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.015);
+  gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
   osc.connect(gain);
   gain.connect(destination);
   osc.start(startTime);
-  osc.stop(startTime + duration + 0.02);
+  osc.stop(startTime + duration + 0.03);
 }
 
 function schedulePresetBurst(
@@ -142,26 +171,25 @@ function schedulePresetBurst(
   startAt: number
 ): number {
   const isBuy = direction === 'BUY';
-  // Scale harmonic softness so sawtooth/square aren't piercing
-  const waveScale = waveform === 'sawtooth' || waveform === 'square' ? 0.42 : 0.9;
+  // Keep sawtooth/square balanced while letting sine/triangle ring clearly on phone speakers
+  const waveScale = waveform === 'sawtooth' || waveform === 'square' ? 0.45 : 0.95;
 
   switch (preset) {
     case 'chime': {
       const f1 = baseHz;
-      const f2 = isBuy ? baseHz * 1.25 : baseHz * 0.794; // major 3rd up vs down
-      scheduleNote(ctx, destination, f1, startAt, 0.22, waveform, 0.55 * waveScale);
-      scheduleNote(ctx, destination, f2, startAt + 0.14, 0.34, waveform, 0.65 * waveScale);
-      return 0.52;
+      const f2 = isBuy ? baseHz * 1.25 : baseHz * 0.794;
+      scheduleNote(ctx, destination, f1, startAt, 0.24, waveform, 0.75 * waveScale);
+      scheduleNote(ctx, destination, f2, startAt + 0.14, 0.36, waveform, 0.85 * waveScale);
+      return 0.54;
     }
     case 'bell': {
-      // Fundamental + bell overtones
       const f = baseHz;
       const f2 = isBuy ? baseHz * 1.5 : baseHz * 0.75;
-      scheduleNote(ctx, destination, f, startAt, 0.5, waveform, 0.5 * waveScale);
-      scheduleNote(ctx, destination, f * 2.0, startAt, 0.28, 'sine', 0.22);
-      scheduleNote(ctx, destination, f2, startAt + 0.18, 0.5, waveform, 0.45 * waveScale);
-      scheduleNote(ctx, destination, f2 * 2.75, startAt + 0.18, 0.22, 'sine', 0.12);
-      return 0.68;
+      scheduleNote(ctx, destination, f, startAt, 0.52, waveform, 0.7 * waveScale);
+      scheduleNote(ctx, destination, f * 2.0, startAt, 0.3, 'sine', 0.3);
+      scheduleNote(ctx, destination, f2, startAt + 0.18, 0.52, waveform, 0.65 * waveScale);
+      scheduleNote(ctx, destination, f2 * 2.75, startAt + 0.18, 0.24, 'sine', 0.18);
+      return 0.7;
     }
     case 'synth': {
       const ratios = isBuy ? [1, 1.25, 1.5] : [1.5, 1.19, 1];
@@ -171,18 +199,18 @@ function schedulePresetBurst(
           destination,
           baseHz * ratio,
           startAt + idx * 0.1,
-          0.24,
+          0.25,
           waveform,
-          0.5 * waveScale
+          0.7 * waveScale
         );
       });
-      return 0.56;
+      return 0.58;
     }
     case 'pulse': {
       const f = baseHz;
-      scheduleNote(ctx, destination, f, startAt, 0.12, waveform, 0.6 * waveScale);
-      scheduleNote(ctx, destination, isBuy ? f * 1.12 : f * 0.89, startAt + 0.16, 0.14, waveform, 0.65 * waveScale);
-      return 0.38;
+      scheduleNote(ctx, destination, f, startAt, 0.13, waveform, 0.8 * waveScale);
+      scheduleNote(ctx, destination, isBuy ? f * 1.12 : f * 0.89, startAt + 0.16, 0.16, waveform, 0.85 * waveScale);
+      return 0.4;
     }
     case 'classic':
     default: {
@@ -195,37 +223,46 @@ function schedulePresetBurst(
         startAt + 0.18
       );
       gain.gain.setValueAtTime(0.0001, startAt);
-      gain.gain.linearRampToValueAtTime(0.6 * waveScale, startAt + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.38);
+      gain.gain.linearRampToValueAtTime(0.8 * waveScale, startAt + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.4);
       osc.connect(gain);
       gain.connect(destination);
       osc.start(startAt);
-      osc.stop(startAt + 0.4);
-      return 0.42;
+      osc.stop(startAt + 0.42);
+      return 0.44;
     }
   }
 }
 
-export function playCustomAlertSound(
+export async function playCustomAlertSound(
   direction: 'BUY' | 'SELL',
   customSettings?: AlertSoundSettings,
   overridePreset?: AlertSoundPreset
-): void {
+): Promise<boolean> {
   try {
     const settings = customSettings ?? loadAlertSoundSettings();
-    const ctx = getAudioContext();
-    if (!ctx) return;
+    const graph = ensureAudioGraph();
+    if (!graph) return false;
+    const { ctx, destination } = graph;
+
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    if (ctx.state !== 'running') {
+      return false;
+    }
 
     const master = ctx.createGain();
-    // Safe cap so 100% volume is crisp and clear without distortion
-    master.gain.setValueAtTime(Math.max(0.02, Math.min(0.4, settings.volume * 0.35)), ctx.currentTime);
-    master.connect(ctx.destination);
+    // Loud, clear mobile/desktop level safely limited by DynamicsCompressorNode
+    const vol = Math.max(0.08, Math.min(0.9, settings.volume * 0.85));
+    master.gain.setValueAtTime(vol, ctx.currentTime);
+    master.connect(destination);
 
     const preset = overridePreset ?? (direction === 'BUY' ? settings.buyPreset : settings.sellPreset);
     const baseHz = direction === 'BUY' ? settings.buyPitchHz : settings.sellPitchHz;
     const repeats = Math.max(1, Math.min(3, settings.repeatCount));
 
-    let cursor = ctx.currentTime + 0.02;
+    let cursor = ctx.currentTime + 0.03;
     for (let i = 0; i < repeats; i++) {
       const burstLen = schedulePresetBurst(
         ctx,
@@ -238,7 +275,8 @@ export function playCustomAlertSound(
       );
       cursor += burstLen + 0.16;
     }
+    return true;
   } catch {
-    // Browser blocked audio playback before interaction
+    return false;
   }
 }

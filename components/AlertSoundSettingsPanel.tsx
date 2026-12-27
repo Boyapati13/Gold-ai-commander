@@ -22,17 +22,45 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
   onChange,
   onClose,
 }) => {
+  const [audioStatus, setAudioStatus] = React.useState<{
+    tone: 'ok' | 'warn';
+    text: string;
+  } | null>(null);
+
   const update = <K extends keyof AlertSoundSettings>(key: K, value: AlertSoundSettings[K]) => {
     onChange({ ...settings, [key]: value });
   };
 
-  const handleTest = (direction: 'BUY' | 'SELL', preset?: AlertSoundPreset) => {
-    unlockAudioContext();
-    playCustomAlertSound(direction, settings, preset);
+  const handleTest = async (direction: 'BUY' | 'SELL', preset?: AlertSoundPreset) => {
+    await unlockAudioContext();
+    const ok = await playCustomAlertSound(direction, settings, preset);
+    if (ok) {
+      setAudioStatus({
+        tone: 'ok',
+        text: `Playing ${direction} alert (${Math.round(settings.volume * 100)}% volume). Check phone media volume if quiet.`,
+      });
+    } else {
+      setAudioStatus({
+        tone: 'warn',
+        text: 'Audio blocked by browser/device. Tap once on the page, disable silent mode, and try again.',
+      });
+    }
+    window.setTimeout(() => setAudioStatus(null), 4000);
   };
 
   return (
     <section className="rounded-xl border border-gold-500/25 bg-[#11161d] p-5 space-y-5">
+      {audioStatus && (
+        <div
+          className={`rounded-lg border px-3.5 py-2 text-xs font-medium ${
+            audioStatus.tone === 'ok'
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+              : 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+          }`}
+        >
+          {audioStatus.text}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3.5">
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="h-4 w-4 text-gold-400" />

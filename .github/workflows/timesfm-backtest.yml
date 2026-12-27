@@ -1,0 +1,59 @@
+name: Run TimesFM 2.5 Walk-Forward Backtest
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+  schedule:
+    - cron: '30 2 * * 0' # Weekly Sunday 02:30 UTC
+
+concurrency:
+  group: timesfm-data-publish
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache Hugging Face TimesFM weights
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: timesfm-2p5-200m-hf-v1
+
+      - name: Install CPU PyTorch & Boyapati13/timesfm
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "timesfm[torch] @ git+https://github.com/Boyapati13/timesfm.git"
+
+      - name: Run walk-forward backtest (1H & 4H)
+        run: |
+          python timesfm_service/run_backtest.py --output /tmp/backtest.json --intervals 1h,4h --fee 0.08
+
+      - name: Publish backtest.json to timesfm-data branch (preserving forecast.json)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin timesfm-data >/dev/null 2>&1; then
+            git fetch origin timesfm-data
+            git checkout -B timesfm-data origin/timesfm-data
+          else
+            git checkout --orphan timesfm-data
+            git rm -rf .
+          fi
+          cp /tmp/backtest.json backtest.json
+          git add backtest.json
+          git commit -m "chore: update TimesFM 2.5 walk-forward backtest"
+          git push origin timesfm-data

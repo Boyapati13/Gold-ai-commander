@@ -1,7 +1,10 @@
-import { TimesFmForecastResponse } from '../types';
+import { TimesFmBacktestResponse, TimesFmForecastResponse } from '../types';
 
 export const DEFAULT_TIMESFM_FEED_URL =
   'https://raw.githubusercontent.com/Boyapati13/Gold-ai-commander/timesfm-data/forecast.json';
+
+export const DEFAULT_TIMESFM_BACKTEST_URL =
+  'https://raw.githubusercontent.com/Boyapati13/Gold-ai-commander/timesfm-data/backtest.json';
 
 export const TIMESFM_ENDPOINT_STORAGE_KEY = 'aurum_gold_timesfm_endpoint_v1';
 
@@ -37,6 +40,18 @@ function isValidForecastPayload(data: unknown): data is TimesFmForecastResponse 
   );
 }
 
+function isValidBacktestPayload(data: unknown): data is TimesFmBacktestResponse {
+  if (!data || typeof data !== 'object') return false;
+  const obj = data as Partial<TimesFmBacktestResponse>;
+  return (
+    typeof obj.updatedAt === 'string' &&
+    typeof obj.model === 'string' &&
+    !!obj.timeframes &&
+    typeof obj.timeframes === 'object' &&
+    Object.keys(obj.timeframes).length > 0
+  );
+}
+
 export async function fetchTimesFmForecast(
   endpointUrl?: string
 ): Promise<TimesFmForecastResponse> {
@@ -62,6 +77,32 @@ export async function fetchTimesFmForecast(
   const data = await res.json();
   if (!isValidForecastPayload(data)) {
     throw new Error('TimesFM endpoint returned an invalid forecast payload.');
+  }
+  return data;
+}
+
+export async function fetchTimesFmBacktest(
+  url = DEFAULT_TIMESFM_BACKTEST_URL
+): Promise<TimesFmBacktestResponse> {
+  const sep = url.includes('?') ? '&' : '?';
+  const res = await fetch(`${url}${sep}_t=${Date.now()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+
+  if (res.status === 404) {
+    throw new Error(
+      'BACKTEST_NOT_PUBLISHED: No TimesFM backtest report found yet. Run "Run TimesFM 2.5 Walk-Forward Backtest" in GitHub Actions.'
+    );
+  }
+
+  if (!res.ok) {
+    throw new Error(`TimesFM backtest feed returned HTTP ${res.status}.`);
+  }
+
+  const data = await res.json();
+  if (!isValidBacktestPayload(data)) {
+    throw new Error('TimesFM backtest feed returned invalid JSON.');
   }
   return data;
 }
