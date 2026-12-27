@@ -1,0 +1,13 @@
+{
+  "appId": "com.aurumgold.desk",
+  "appName": "Aurum Gold Desk",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

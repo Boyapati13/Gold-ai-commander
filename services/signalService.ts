@@ -1,0 +1,95 @@
+import { AssetSymbol, BacktestResponse, LiveSignal, NewsAlertsResponse, ScannerResponse } from '../types';
+import { analyzeAssetSignal, runMultiTimeframeScanner } from '../signalEngine.js';
+import { runBacktestComparison } from '../backtestEngine.js';
+import {
+  fetchGoldNewsAlerts as fetchGoldNewsAlertsServer,
+  fetchGoldNewsAlertsClient,
+} from '../newsEngine.js';
+import { playCustomAlertSound } from '../utils/alertAudio';
+
+function isStandaloneApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.location.protocol === 'file:') return true;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (cap?.isNativePlatform?.()) return true;
+  return false;
+}
+
+async function tryApiJson<T>(url: string): Promise<T | null> {
+  if (isStandaloneApp()) return null;
+  try {
+    const response = await fetch(url);
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || !contentType.includes('application/json')) {
+      return null;
+    }
+    return (await response.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchLiveSignal(asset: AssetSymbol, interval: string): Promise<LiveSignal> {
+  const api = await tryApiJson<LiveSignal>(
+    `/api/signals/live?asset=${encodeURIComponent(asset)}&interval=${encodeURIComponent(interval)}`
+  );
+  if (api) return api;
+  // Direct standalone client-side execution (works inside .apk with zero Node server)
+  return analyzeAssetSignal(asset, interval);
+}
+
+export async function fetchSignalScanner(): Promise<ScannerResponse> {
+  const api = await tryApiJson<ScannerResponse>('/api/signals/scanner');
+  if (api) return api;
+  return runMultiTimeframeScanner();
+}
+
+export async function fetchGoldNewsAlerts(force = false): Promise<NewsAlertsResponse> {
+  const url = force ? '/api/news/alerts?force=1' : '/api/news/alerts';
+  const api = await tryApiJson<NewsAlertsResponse>(url);
+  if (api) return api;
+
+  // On native Capacitor APK (CapacitorHttp bypasses CORS), direct RSS works natively;
+  // in plain browser standalone mode without server, rss2json gateway handles CORS.
+  const isNative = Boolean(
+    (typeof window !== 'undefined' &&
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.())
+  );
+  if (isNative) {
+    try {
+      const direct = await fetchGoldNewsAlertsServer(force);
+      if (direct.alerts.length > 0) return direct;
+    } catch {
+      // Fallback to CORS JSON gateway below
+    }
+  }
+  return fetchGoldNewsAlertsClient(force);
+}
+
+export async function runBacktest(params: {
+  asset: AssetSymbol;
+  interval: string;
+  bars: number;
+  rrTarget: number;
+  feePctRoundTrip: number;
+  allowShorts: boolean;
+  riskPerTradePct: number;
+}): Promise<BacktestResponse> {
+  const query = new URLSearchParams({
+    asset: params.asset,
+    interval: params.interval,
+    bars: String(params.bars),
+    rrTarget: String(params.rrTarget),
+    feePct: String(params.feePctRoundTrip),
+    allowShorts: String(params.allowShorts),
+    riskPct: String(params.riskPerTradePct),
+  });
+  const api = await tryApiJson<BacktestResponse>(`/api/signals/backtest?${query.toString()}`);
+  if (api) return api;
+  return runBacktestComparison(params);
+}
+
+// Crisp customizable Web Audio API alert chime (respects saved user presets, pitch, volume, waveform, and repeat count)
+export function playSignalChime(direction: 'BUY' | 'SELL') {
+  playCustomAlertSound(direction);
+}

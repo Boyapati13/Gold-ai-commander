@@ -1,0 +1,297 @@
+export type AssetSymbol = 'XAUUSD';
+
+export type NavSection = 'SIGNALS' | 'OVERVIEW' | 'BACKTEST' | 'RISK';
+
+export type ChartSymbolId =
+  | 'OANDA:XAUUSD'
+  | 'TVC:DXY'
+  | 'TVC:US10Y'
+  | 'OANDA:XAGUSD';
+
+export type TradeDirection = 'LONG' | 'SHORT';
+export type TradeStatus = 'OPEN' | 'WIN' | 'LOSS' | 'BREAKEVEN';
+
+export interface JournalTrade {
+  id: string;
+  date: string;
+  asset: AssetSymbol;
+  direction: TradeDirection;
+  strategy: string;
+  entryPrice: number;
+  stopLoss: number;
+  takeProfit: number;
+  exitPrice?: number;
+  positionSize: number;
+  sizeUnit: 'lots';
+  fees: number;
+  riskAmount: number;
+  pnl?: number;
+  rMultiple?: number;
+  status: TradeStatus;
+  session: string;
+  notes: string;
+}
+
+export interface CalculatorPrefill {
+  asset: AssetSymbol;
+  strategy?: string;
+  suggestedRR?: string;
+  direction?: TradeDirection;
+  entryPrice?: number;
+  stopLoss?: number;
+  takeProfit?: number;
+}
+
+export type SignalVerdict = 'STRONG BUY' | 'BUY' | 'NEUTRAL' | 'SELL' | 'STRONG SELL';
+
+export interface SignalFactor {
+  name: string;
+  value: string;
+  bias: 'Bullish' | 'Bearish' | 'Neutral';
+  score: number;
+  maxScore: number;
+  note: string;
+}
+
+export interface SignalLevels {
+  entry: number;
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  atr: number;
+  stopDistance: number;
+  stopPct: number;
+  rrTP1: number;
+  rrTP2: number;
+  rrTP3: number;
+}
+
+export interface LiveSignal {
+  asset: AssetSymbol;
+  symbolLabel: string;
+  dataSource: string;
+  interval: string;
+  intervalKey: string;
+  updatedAt: string;
+  price: number;
+  changePct24h: number;
+  high24h: number;
+  low24h: number;
+  volume24h: number;
+  verdict: SignalVerdict;
+  direction: TradeDirection;
+  score: number;
+  confidence: number;
+  regime: string;
+  matchedStrategy: string;
+  levels: SignalLevels;
+  indicators: {
+    ema20: number;
+    ema50: number;
+    ema200: number;
+    rsi: number;
+    macdHist: number;
+    adx: number;
+    vwap: number;
+    bbUpper: number;
+    bbLower: number;
+    bbWidthPct: number;
+    bbSqueeze: boolean;
+    swingHigh: number | null;
+    swingLow: number | null;
+    sweep: string | null;
+    fvg: { type: string; low: number; high: number } | null;
+    bos: string | null;
+    rsiDivergence: string | null;
+    atrPct?: number;
+    volumeRatio?: number;
+  };
+  macro: {
+    dxy: { price: number; changePct: number; marketState?: string; updatedAt?: string | null; ageHours?: number | null; isStale?: boolean } | null;
+    us10y: { price: number; changePct: number; marketState?: string; updatedAt?: string | null; ageHours?: number | null; isStale?: boolean } | null;
+    comex: { price: number; changePct: number; marketState?: string; updatedAt?: string | null; ageHours?: number | null; isStale?: boolean } | null;
+  } | null;
+  marketStatus?: MarketStatus;
+  factors: SignalFactor[];
+}
+
+export interface MarketStatus {
+  isSpotOpen: boolean;
+  isWeekendClosed: boolean;
+  isMacroStale: boolean;
+  label: string;
+  note: string;
+  lastMacroTimestamp: string | null;
+  proxyGapUsd: number | null;
+  proxyGapPct: number | null;
+}
+
+export type FormulaDecision = 'SEND SIGNAL' | 'WAIT CONFIRMATION' | 'HOLD (NO SEND)';
+export type FormulaGateStatus = 'PASS' | 'WARN' | 'BLOCK';
+
+export interface SignalFormulaGate {
+  id: string;
+  name: string;
+  score: number;
+  maxScore: number;
+  status: FormulaGateStatus;
+  isHardGate: boolean;
+  reading: string;
+  detail: string;
+}
+
+export interface SignalFormulaResult {
+  decision: FormulaDecision;
+  actionable: boolean;
+  dispatchScore: number;
+  maxScore: number;
+  threshold: number;
+  equation: string;
+  gates: SignalFormulaGate[];
+  blockers: string[];
+  alignedTimeframes: number;
+  totalTimeframes: number;
+  htfBias: 'Bullish' | 'Bearish' | 'Mixed' | 'Neutral';
+  triggerRule: string;
+  invalidationRule: string;
+}
+
+export type NewsBias = 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+export type NewsImpact = 'HIGH' | 'MEDIUM' | 'LOW';
+
+export interface NewsAlertItem {
+  id: string;
+  title: string;
+  source: string;
+  url: string;
+  publishedAt: string;
+  ageMinutes: number;
+  category: string;
+  impact: NewsImpact;
+  bias: NewsBias;
+  score: number;
+  matchedTerms: string[];
+}
+
+export interface NewsAlertsSummary {
+  netScore: number;
+  bias: NewsBias;
+  actionLabel: string;
+  totalHeadlines: number;
+  bullishCount: number;
+  bearishCount: number;
+  neutralCount: number;
+  highImpactCount: number;
+  summaryNote: string;
+}
+
+export interface NewsAlertsResponse {
+  updatedAt: string;
+  sourcesUsed: string[];
+  summary: NewsAlertsSummary;
+  alerts: NewsAlertItem[];
+}
+
+export interface ScannerTimeframeCell {
+  intervalKey: string;
+  interval: string;
+  price: number;
+  verdict: SignalVerdict;
+  score: number;
+  confidence: number;
+  regime: string;
+  rsi: number;
+  adx: number;
+  matchedStrategy: string;
+  levels: SignalLevels;
+}
+
+export interface ScannerResponse {
+  updatedAt: string;
+  assets: Array<{
+    asset: AssetSymbol;
+    timeframes: ScannerTimeframeCell[];
+  }>;
+}
+
+export interface SignalAlertEntry {
+  id: string;
+  timestamp: string;
+  asset: AssetSymbol;
+  interval: string;
+  verdict: SignalVerdict;
+  score: number;
+  price: number;
+  strategy: string;
+  stopLoss: number;
+  tp2: number;
+}
+
+export interface BacktestTrade {
+  direction: TradeDirection;
+  entryTime: string;
+  exitTime: string;
+  entryPrice: number;
+  exitPrice: number;
+  stopLoss: number;
+  takeProfit: number | null;
+  rMultiple: number;
+  pnl: number;
+  equityAfter: number;
+  reason: string;
+  barsHeld: number;
+}
+
+export interface BacktestEquityPoint {
+  time: number;
+  equity: number;
+}
+
+export interface BacktestStrategyResult {
+  strategyId: string;
+  strategyName: string;
+  description: string;
+  totalTrades: number;
+  wins: number;
+  losses: number;
+  winRatePct: number;
+  avgWinR: number;
+  avgLossR: number;
+  expectancyR: number;
+  totalR: number;
+  profitFactor: number;
+  isProfitFactor: number;
+  oosProfitFactor: number;
+  netReturnPct: number;
+  maxDrawdownPct: number;
+  maxConsecLosses: number;
+  finalEquity: number;
+  buyAndHoldPct: number;
+  verdict: string;
+  equityCurve: BacktestEquityPoint[];
+  recentTrades: BacktestTrade[];
+}
+
+export interface BacktestResponse {
+  asset: AssetSymbol;
+  symbolLabel: string;
+  dataSource: string;
+  interval: string;
+  totalBarsFetched: number;
+  barsTested: number;
+  testStart: string;
+  splitDate: string;
+  testEnd: string;
+  assumptions: {
+    entryModel: string;
+    conflictRule: string;
+    riskPerTradePct: number;
+    feePctRoundTrip: number;
+    rrTarget: number;
+    allowShorts: boolean;
+  };
+  buyAndHoldPct: number;
+  topStrategyId: string;
+  results: BacktestStrategyResult[];
+}
