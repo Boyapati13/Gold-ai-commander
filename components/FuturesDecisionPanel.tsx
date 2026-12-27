@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -82,6 +82,12 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   const [loadingEvents, setLoadingEvents] = useState<boolean>(true);
   const [futuresError, setFuturesError] = useState<string | null>(null);
 
+  // Event-reaction & session research filters
+  const [lookbackDays, setLookbackDays] = useState<5 | 15 | 30>(30);
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [sessionFilter, setSessionFilter] = useState<string>('ALL');
+  const [includeOverlapping, setIncludeOverlapping] = useState<boolean>(false);
+
   const [ntEnv, setNtEnv] = useState<'demo' | 'live'>('demo');
   const [ntStatus, setNtStatus] = useState<NinjaTraderStatus | null>(null);
   const [ntFeed, setNtFeed] = useState<NinjaTraderGoldFeed | null>(null);
@@ -121,7 +127,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
     try {
       const [scan, eventsResp] = await Promise.all([
         fetchGoldFuturesScanner(),
-        fetchGoldEventReactions(30).catch(() => null),
+        fetchGoldEventReactions(lookbackDays).catch(() => null),
         loadBrokerAndFeed(),
       ]);
       setFuturesScan(scan);
@@ -132,7 +138,61 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
       setLoadingFutures(false);
       setLoadingEvents(false);
     }
-  }, [loadBrokerAndFeed]);
+  }, [loadBrokerAndFeed, lookbackDays]);
+
+  const handleLookbackChange = async (days: 5 | 15 | 30) => {
+    setLookbackDays(days);
+    setLoadingEvents(true);
+    try {
+      const resp = await fetchGoldEventReactions(days);
+      setEventStudy(resp);
+    } catch {
+      // keep prior state on transient error
+    } finally {
+      setLoadingEvents(false);
+    }
+  };
+
+  const filteredEventRows = useMemo(() => {
+    if (!eventStudy?.events) return [];
+    return eventStudy.events.filter((ev) => {
+      if (!includeOverlapping && ev.overlapping) return false;
+      if (categoryFilter === 'INFLATION' && !/CPI|PPI/i.test(ev.category)) return false;
+      if (categoryFilter === 'JOBS' && !/NFP|JOLTS|Employment/i.test(ev.category)) return false;
+      if (categoryFilter === 'GROWTH' && !/PCE|GDP/i.test(ev.category)) return false;
+      if (categoryFilter === 'FED' && !/FOMC|Beige/i.test(ev.category)) return false;
+      if (sessionFilter !== 'ALL' && ev.sessionBucket !== sessionFilter) return false;
+      return true;
+    });
+  }, [eventStudy, includeOverlapping, categoryFilter, sessionFilter]);
+
+  const filteredHorizonSummary = useMemo(() => {
+    const observedRows = filteredEventRows.filter(
+      (ev) => ev.status === 'observed' && (includeOverlapping || !ev.overlapping)
+    );
+    return [5, 15, 30, 60].map((minutes) => {
+      const vals = observedRows
+        .map((ev) => ev.reactions.find((r) => r.minutes === minutes)?.returnPct)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      const sorted = [...vals].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const median =
+        sorted.length === 0
+          ? null
+          : sorted.length % 2 === 1
+            ? sorted[mid]
+            : (sorted[mid - 1] + sorted[mid]) / 2;
+      const mean = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+      return {
+        minutes,
+        sampleCount: vals.length,
+        positiveCount: vals.filter((v) => v > 0).length,
+        negativeCount: vals.filter((v) => v < 0).length,
+        meanReturnPct: mean !== null ? Number(mean.toFixed(3)) : null,
+        medianReturnPct: median !== null ? Number(median.toFixed(3)) : null,
+      };
+    });
+  }, [filteredEventRows, includeOverlapping]);
 
   useEffect(() => {
     refreshFutures();
@@ -677,20 +737,78 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
             <div className="flex items-center gap-2">
               <CalendarClock className="h-4 w-4 text-gold-400" />
               <h2 className="font-display text-sm font-semibold text-slate-100">
-                COMEX Gold Event-Reaction Study (GC=F)
+                COMEX Gold Event-Reaction &amp; Session Research (GC=F)
               </h2>
             </div>
             <p className="text-xs text-slate-400">
-              BLS · BEA · Federal Reserve (Last 30 days) · Point-in-time completed futures bars · America/Chicago
+              BLS · BEA · Federal Reserve · Completed COMEX bars · Exchange timezone America/Chicago
             </p>
           </div>
           <div className="font-mono text-xs text-slate-400 tabular-nums">
             {eventStudy
-              ? `${eventStudy.summary.observedCount}/${eventStudy.summary.totalEventsConsidered} Observed · ${eventStudy.summary.overlappingCount} Overlapping Excluded`
+              ? `${filteredEventRows.length}/${eventStudy.events.length} Shown · ${eventStudy.summary.overlappingCount} Overlapping`
               : loadingEvents
                 ? 'Computing point-in-time reactions...'
                 : 'Unavailable'}
           </div>
+        </div>
+
+        {/* Interactive Session, Category, Lookback, and Overlap Research Filters */}
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-white/[0.08] bg-[#0d1117] px-5 py-3">
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0b0e12] p-0.5">
+            {([5, 15, 30] as const).map((days) => (
+              <button
+                key={days}
+                type="button"
+                onClick={() => void handleLookbackChange(days)}
+                className={`rounded px-2.5 py-1 font-mono text-xs font-medium transition-colors whitespace-nowrap ${
+                  lookbackDays === days
+                    ? 'bg-gold-500/20 text-gold-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {days}d
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by economic release type"
+            className="rounded-lg border border-white/[0.08] bg-[#0b0e12] px-2.5 py-1.5 text-xs text-slate-200 focus:border-gold-500/40 focus:outline-none"
+          >
+            <option value="ALL">All Releases</option>
+            <option value="INFLATION">CPI / PPI Inflation</option>
+            <option value="JOBS">NFP / JOLTS Jobs</option>
+            <option value="GROWTH">PCE / US GDP</option>
+            <option value="FED">FOMC / Beige Book</option>
+          </select>
+
+          <select
+            value={sessionFilter}
+            onChange={(e) => setSessionFilter(e.target.value)}
+            aria-label="Filter by COMEX trading session"
+            className="rounded-lg border border-white/[0.08] bg-[#0b0e12] px-2.5 py-1.5 text-xs text-slate-200 focus:border-gold-500/40 focus:outline-none"
+          >
+            <option value="ALL">All Exchange Sessions</option>
+            <option value="NY COMEX Core">NY COMEX Core (07:20–12:30 CT)</option>
+            <option value="NY Afternoon / FOMC">NY Afternoon / FOMC (12:30–16:00 CT)</option>
+            <option value="London / Europe">London / Europe (01:00–07:20 CT)</option>
+            <option value="Asia / Globex">Asia / Globex (17:00–01:00 CT)</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setIncludeOverlapping((v) => !v)}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              includeOverlapping
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                : 'border-white/[0.08] bg-[#0b0e12] text-slate-300 hover:text-slate-100'
+            }`}
+          >
+            {includeOverlapping ? 'Showing Overlapping (±60m)' : 'Clean Non-Overlapping Only'}
+          </button>
         </div>
 
         {loadingEvents && !eventStudy ? (
@@ -701,9 +819,9 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
         ) : eventStudy ? (
           <div className="divide-y divide-white/[0.08]">
             <div className="grid grid-cols-2 divide-x divide-white/[0.06] sm:grid-cols-4">
-              {eventStudy.summary.horizons.map((h) => (
+              {filteredHorizonSummary.map((h) => (
                 <div key={h.minutes} className="p-4">
-                  <div className="text-xs text-slate-400">+{h.minutes}m Horizon (Non-Overlapping)</div>
+                  <div className="text-xs text-slate-400">+{h.minutes}m Horizon (Filtered Sample)</div>
                   <div
                     className={`mt-1 font-mono text-base font-semibold tabular-nums ${
                       h.medianReturnPct === null
@@ -724,9 +842,9 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
               ))}
             </div>
 
-            {eventStudy.events.length === 0 ? (
+            {filteredEventRows.length === 0 ? (
               <div className="px-5 py-6 text-xs text-slate-400">
-                No scheduled BLS, BEA, or FOMC releases fell within the completed {eventStudy.lookbackDays}-day study window.
+                No observed releases match the selected lookback, release category, and session filters. Try widening the lookback window or including overlapping events.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -744,7 +862,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
-                    {eventStudy.events.map((ev) => {
+                    {filteredEventRows.map((ev) => {
                       const r5 = ev.reactions.find((r) => r.minutes === 5)?.returnPct ?? null;
                       const r15 = ev.reactions.find((r) => r.minutes === 15)?.returnPct ?? null;
                       const r30 = ev.reactions.find((r) => r.minutes === 30)?.returnPct ?? null;
@@ -769,7 +887,8 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
                             </div>
                           </td>
                           <td className="px-4 py-2.5 font-mono text-[11px] text-slate-300 whitespace-nowrap tabular-nums">
-                            {ev.exchangeSession}
+                            <div>{ev.exchangeSession}</div>
+                            <div className="text-slate-500">{ev.sessionBucket}</div>
                           </td>
                           <td className="px-4 py-2.5 text-right font-mono text-slate-200 tabular-nums">
                             {ev.baselinePrice !== null ? `$${fmtPrice(ev.baselinePrice)}` : '—'}

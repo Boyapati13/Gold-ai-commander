@@ -36,16 +36,20 @@ import { collectConfirmedAlerts } from '../utils/confirmedAlerts.js';
 import TimesFmPanel from './TimesFmPanel';
 import TimesFmBacktestSection from './TimesFmBacktestSection';
 import FuturesDecisionPanel from './FuturesDecisionPanel';
+import PreTradeDeskPanel from './PreTradeDeskPanel';
+import { toSafeFirestoreId } from '../services/firebase';
 import {
   AssetSymbol,
+  JournalTrade,
   LiveSignal,
   NewsAlertsSummary,
+  PersonalAccountSettings,
   ScannerResponse,
   SignalAlertEntry,
   SignalVerdict,
 } from '../types';
 
-type SignalsTab = 'DISPATCH' | 'FUTURES' | 'NEWS' | 'TIMESFM' | 'FACTORS';
+type SignalsTab = 'DISPATCH' | 'PRE_TRADE' | 'FUTURES' | 'NEWS' | 'TIMESFM' | 'FACTORS';
 
 interface SignalsViewProps {
   alertLog: SignalAlertEntry[];
@@ -53,6 +57,9 @@ interface SignalsViewProps {
   onClearAlertLog: () => void;
   onSendSignalToCalculator: (signal: LiveSignal) => void;
   onOpenChart: (asset: AssetSymbol) => void;
+  settings: PersonalAccountSettings;
+  onUpdateSettings: (patch: Partial<PersonalAccountSettings>) => void;
+  onAddTrade: (trade: JournalTrade) => void;
 }
 
 const POLL_OPTIONS: Array<{ label: string; ms: number }> = [
@@ -115,13 +122,19 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   onClearAlertLog,
   onSendSignalToCalculator,
   onOpenChart,
+  settings,
+  onUpdateSettings,
+  onAddTrade,
 }) => {
   const activeAsset: AssetSymbol = 'XAUUSD';
   const [selectedInterval, setSelectedInterval] = useState<string>('15m');
   const [pollMs, setPollMs] = useState<number>(10000);
-  const [audioSettings, setAudioSettings] = useState<AlertSoundSettings>(() =>
-    loadAlertSoundSettings()
-  );
+  const [audioSettings, setAudioSettings] = useState<AlertSoundSettings>(() => ({
+    ...loadAlertSoundSettings(),
+    enabled: settings.alertsEnabled,
+    newsAlertsEnabled: settings.newsAlertsEnabled,
+    minDispatchScore: settings.minDispatchScore,
+  }));
   const [showSoundSettings, setShowSoundSettings] = useState<boolean>(false);
   const [lastTriggeredNotice, setLastTriggeredNotice] = useState<string | null>(null);
 
@@ -151,9 +164,25 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
   // The full scanner snapshot is shared by the UI and dispatch evaluator.
   const formulaState = useRef<Record<string, string>>({});
-  const seenAlerts = useRef(new Set(alertLog.map(a => a.id)));
+  const seenAlerts = useRef(new Set(alertLog.map((a) => toSafeFirestoreId(a.id))));
   const busy = useRef(false);
   const audioSettingsRef = useRef<AlertSoundSettings>(audioSettings);
+
+  useEffect(() => {
+    for (const a of alertLog) {
+      seenAlerts.current.add(a.id);
+      seenAlerts.current.add(toSafeFirestoreId(a.id));
+    }
+  }, [alertLog]);
+
+  useEffect(() => {
+    setAudioSettings((prev) => ({
+      ...prev,
+      enabled: settings.alertsEnabled,
+      newsAlertsEnabled: settings.newsAlertsEnabled,
+      minDispatchScore: settings.minDispatchScore,
+    }));
+  }, [settings.alertsEnabled, settings.newsAlertsEnabled, settings.minDispatchScore]);
 
   useEffect(() => {
     audioSettingsRef.current = audioSettings;
@@ -167,6 +196,11 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
   const handleUpdateAudioSettings = (next: AlertSoundSettings) => {
     setAudioSettings(next);
+    onUpdateSettings({
+      alertsEnabled: next.enabled,
+      newsAlertsEnabled: next.newsAlertsEnabled,
+      minDispatchScore: next.minDispatchScore,
+    });
   };
 
   const refreshAll = useCallback(
@@ -185,8 +219,10 @@ const SignalsView: React.FC<SignalsViewProps> = ({
         formulaState.current = batch.state;
         let played = false;
         for (const alert of batch.alerts) {
-          if (seenAlerts.current.has(alert.id)) continue;
+          const safeAlertId = toSafeFirestoreId(alert.id);
+          if (seenAlerts.current.has(alert.id) || seenAlerts.current.has(safeAlertId)) continue;
           seenAlerts.current.add(alert.id);
+          seenAlerts.current.add(safeAlertId);
           const sig = alert.signal;
           onRecordAlert({
             id: alert.id, timestamp: new Date().toISOString(), asset: sig.asset,
@@ -496,6 +532,22 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
         <button
           role="tab"
+          aria-selected={activeTab === 'PRE_TRADE'}
+          onClick={() => setActiveTab('PRE_TRADE')}
+          className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'PRE_TRADE'
+              ? 'border-gold-400 text-slate-50'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Pre-Trade Desk
+          <span className="ml-2 font-mono text-xs text-gold-300">
+            {settings.preferredSymbol}
+          </span>
+        </button>
+
+        <button
+          role="tab"
           aria-selected={activeTab === 'FUTURES'}
           onClick={() => setActiveTab('FUTURES')}
           className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -687,12 +739,19 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             {/* Action buttons */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
+                onClick={() => setActiveTab('PRE_TRADE')}
+                className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Open Pre-Trade Desk
+              </button>
+              <button
                 disabled={!formulaResult?.actionable}
                 onClick={() => { if (evaluateSignalFormula(liveSignal, scanner).actionable) onSendSignalToCalculator(liveSignal); }}
-                className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.08] whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Calculator className="h-3.5 w-3.5" />
-                Size &amp; Log This Signal
+                Risk Calculator
               </button>
               <button
                 onClick={handleCopySignal}
@@ -913,7 +972,21 @@ const SignalsView: React.FC<SignalsViewProps> = ({
       )}
       </div>
 
-      {/* Tab 2: Live COMEX Gold Futures & NinjaTrader MCP Stream */}
+      {/* Tab 2: One-Screen Pre-Trade Checklist, Signal & NinjaTrader MGC/GC Sizing */}
+      {activeTab === 'PRE_TRADE' && (
+        <div className="space-y-6">
+          <PreTradeDeskPanel
+            liveSignal={liveSignal}
+            formulaResult={formulaResult}
+            selectedInterval={selectedInterval}
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            onLogTrade={onAddTrade}
+          />
+        </div>
+      )}
+
+      {/* Tab 3: Live COMEX Gold Futures & NinjaTrader MCP Stream */}
       <div className={activeTab === 'FUTURES' ? 'space-y-6' : 'hidden'}>
         <FuturesDecisionPanel
           selectedInterval={selectedInterval}

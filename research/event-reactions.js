@@ -56,6 +56,25 @@ function median(nums) {
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+const chicagoHourMinute = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+export function classifyTradingSession(timeMs) {
+  const parts = Object.fromEntries(
+    chicagoHourMinute.formatToParts(new Date(timeMs)).map(p => [p.type, p.value])
+  );
+  const totalMin = Number(parts.hour) * 60 + Number(parts.minute);
+  if (totalMin >= 16 * 60 && totalMin < 17 * 60) return 'Settlement Break';
+  if (totalMin >= 7 * 60 + 20 && totalMin < 12 * 60 + 30) return 'NY COMEX Core';
+  if (totalMin >= 12 * 60 + 30 && totalMin < 16 * 60) return 'NY Afternoon / FOMC';
+  if (totalMin >= 60 && totalMin < 7 * 60 + 20) return 'London / Europe';
+  return 'Asia / Globex';
+}
+
 const ALL_HORIZONS = [5, 15, 30, 60];
 
 export function buildEventReactionStudy({
@@ -63,7 +82,7 @@ export function buildEventReactionStudy({
   quotes5m = [],
   quotes15m = [],
   contract = 'GC=F',
-  maxEvents = 12,
+  maxEvents = 25,
   now = Date.now(),
 }) {
   const normalizedEvents = [...events]
@@ -170,6 +189,7 @@ export function buildEventReactionStudy({
       timeUtc: new Date(ev.eventMs).toISOString(),
       maltaTime: formatMaltaTime(ev.eventMs),
       exchangeSession: formatChicagoSession(ev.eventMs),
+      sessionBucket: classifyTradingSession(ev.eventMs),
       contract,
       resolution,
       overlapping,
@@ -233,7 +253,7 @@ export async function computeLiveGoldEventReactions(lookbackDays = 30) {
     quotes5m,
     quotes15m,
     contract: 'GC=F',
-    maxEvents: 12,
+    maxEvents: 25,
   });
 
   return {

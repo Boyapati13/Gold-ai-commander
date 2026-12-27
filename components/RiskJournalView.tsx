@@ -5,6 +5,7 @@ import {
   AssetSymbol,
   CalculatorPrefill,
   JournalTrade,
+  PersonalAccountSettings,
   TradeDirection,
   TradeStatus,
 } from '../types';
@@ -38,6 +39,8 @@ const PRE_TRADE_CHECKLIST = [
 interface RiskJournalViewProps {
   activeAsset: AssetSymbol;
   trades: JournalTrade[];
+  settings?: PersonalAccountSettings;
+  onUpdateSettings?: (patch: Partial<PersonalAccountSettings>) => void;
   onAddTrade: (trade: JournalTrade) => void;
   onUpdateTrade: (id: string, patch: Partial<JournalTrade>) => void;
   onDeleteTrade: (id: string) => void;
@@ -47,6 +50,8 @@ interface RiskJournalViewProps {
 
 const RiskJournalView: React.FC<RiskJournalViewProps> = ({
   trades,
+  settings,
+  onUpdateSettings,
   onAddTrade,
   onUpdateTrade,
   onDeleteTrade,
@@ -54,8 +59,8 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
   onConsumePrefill,
 }) => {
   // Calculator state (Gold XAU/USD only)
-  const [equity, setEquity] = useState<number>(25000);
-  const [riskPct, setRiskPct] = useState<number>(1.0);
+  const [equity, setEquity] = useState<number>(settings?.accountBalanceUsd ?? 25000);
+  const [riskPct, setRiskPct] = useState<number>(settings?.riskPerTradePct ?? 1.0);
   const [direction, setDirection] = useState<TradeDirection>('LONG');
   const [entry, setEntry] = useState<number>(3617);
   const [stopLoss, setStopLoss] = useState<number>(3597);
@@ -75,6 +80,13 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
   // Journal filter state
   const [journalStatusFilter, setJournalStatusFilter] = useState<'ALL' | TradeStatus>('ALL');
   const [savedNotice, setSavedNotice] = useState(false);
+
+  useEffect(() => {
+    if (settings) {
+      setEquity(settings.accountBalanceUsd);
+      setRiskPct(settings.riskPerTradePct);
+    }
+  }, [settings?.accountBalanceUsd, settings?.riskPerTradePct]);
 
   useEffect(() => {
     if (prefill) {
@@ -177,7 +189,12 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
       outcome === 'WIN' ? trade.takeProfit : outcome === 'LOSS' ? trade.stopLoss : trade.entryPrice;
     const diff =
       trade.direction === 'LONG' ? exitPrice - trade.entryPrice : trade.entryPrice - exitPrice;
-    const multiplier = trade.sizeUnit === 'lots' ? 100 : 1;
+    const multiplier =
+      trade.sizeUnit === 'contracts'
+        ? trade.instrument === 'GC'
+          ? 100
+          : 10
+        : 100;
     const grossPnl = diff * trade.positionSize * multiplier;
     const netPnl = grossPnl - (trade.fees || 0);
     const rMult = trade.riskAmount > 0 ? netPnl / trade.riskAmount : 0;
@@ -220,7 +237,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
     const rows = trades.map((t) =>
       [
         t.date,
-        t.asset,
+        t.instrument === 'MGC' || t.instrument === 'GC' ? t.instrument : t.asset,
         t.direction,
         `"${t.strategy.replace(/"/g, '""')}"`,
         t.entryPrice,
@@ -468,8 +485,12 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
         </section>
       </div>
 
-      {/* NinjaTrader MCP Readiness & COMEX Futures Risk Gate */}
-      <NinjaTraderFuturesPanel defaultStopDistance={calc?.stopDistance ?? 20} />
+      {/* Personal NinjaTrader MGC / GC Risk Gate */}
+      <NinjaTraderFuturesPanel
+        defaultStopDistance={calc?.stopDistance ?? 20}
+        settings={settings}
+        onUpdateSettings={onUpdateSettings}
+      />
 
       {/* Expectancy Simulator + Pre-Trade Checklist */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -663,7 +684,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
                   <tr key={t.id} className="hover:bg-white/[0.02]">
                     <td className="px-4 py-3 font-mono text-slate-400 tabular-nums whitespace-nowrap">{t.date}</td>
                     <td className="px-4 py-3 font-semibold text-gold-400 whitespace-nowrap">
-                      XAU/USD
+                      {t.instrument === 'MGC' || t.instrument === 'GC' ? `${t.instrument} (COMEX)` : 'XAU/USD'}
                     </td>
                     <td className={`px-4 py-3 font-semibold whitespace-nowrap ${t.direction === 'LONG' ? 'text-emerald-400' : 'text-red-400'}`}>
                       {t.direction}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildEventReactionStudy,
   candlesToPointInTimeQuotes,
+  classifyTradingSession,
   eventReaction,
 } from '../research/event-reactions.js';
 
@@ -102,4 +103,17 @@ test('buildEventReactionStudy keeps empty or off-window studies strictly null (n
   assert.equal(study.events[0].status, 'closed_or_outside_window');
   assert.equal(study.events[0].baselinePrice, null);
   assert.equal(study.summary.horizons[0].meanReturnPct, null);
+});
+
+test('classifyTradingSession buckets America/Chicago COMEX futures windows accurately', () => {
+  // Winter (CST = UTC-6): 07:30 CT = 13:30 UTC (BLS/BEA release window)
+  assert.equal(classifyTradingSession(Date.UTC(2026, 11, 10, 13, 30, 0)), 'NY COMEX Core');
+  // Winter 13:00 CT = 19:00 UTC (FOMC Statement)
+  assert.equal(classifyTradingSession(Date.UTC(2026, 11, 11, 19, 0, 0)), 'NY Afternoon / FOMC');
+  // Winter 16:15 CT = 22:15 UTC (Daily Settlement Break)
+  assert.equal(classifyTradingSession(Date.UTC(2026, 11, 11, 22, 15, 0)), 'Settlement Break');
+  // Winter 03:00 CT = 09:00 UTC (London / Europe)
+  assert.equal(classifyTradingSession(Date.UTC(2026, 11, 11, 9, 0, 0)), 'London / Europe');
+  // Winter 20:00 CT = 02:00 UTC (Asia / Globex)
+  assert.equal(classifyTradingSession(Date.UTC(2026, 11, 11, 2, 0, 0)), 'Asia / Globex');
 });

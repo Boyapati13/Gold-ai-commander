@@ -1,7 +1,19 @@
 import React from 'react';
-import { Activity, BarChart3, Calculator, FlaskConical, RefreshCw, X } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  Calculator,
+  Cloud,
+  CloudOff,
+  FlaskConical,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import { NavSection } from '../types';
 import { AppUpdaterState } from '../hooks/useAppUpdater';
+import { CloudSyncState } from '../hooks/useCloudSync';
 import PWAInstallButton from './PWAInstallButton';
 
 interface SidebarProps {
@@ -12,6 +24,7 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   updater: AppUpdaterState;
+  cloudSync: CloudSyncState;
 }
 
 const NAV_ITEMS: Array<{
@@ -34,6 +47,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile,
   updater,
+  cloudSync,
 }) => {
   const handleNav = (id: NavSection) => {
     onSelectSection(id);
@@ -137,6 +151,53 @@ const Sidebar: React.FC<SidebarProps> = ({
               {updater.statusNote}
             </div>
           )}
+
+          {/* Cloud Sync (Google Auth & Firestore) */}
+          <div className="rounded-lg border border-white/[0.08] bg-[#0b0e12] p-2.5 space-y-2">
+            {cloudSync.syncActive && cloudSync.user ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Cloud className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-medium text-slate-100">
+                        {cloudSync.user.displayName || 'Synced Account'}
+                      </div>
+                      <div className="text-[10px] text-emerald-400">Cloud Sync · APK &amp; Web</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={cloudSync.signOutCloud}
+                    title="Sign out of Cloud Sync"
+                    className="rounded p-1 text-slate-400 hover:bg-white/[0.06] hover:text-slate-100 shrink-0"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                  <CloudOff className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                  <span>Local Only · Sync APK &amp; Web</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={cloudSync.signInWithGoogle}
+                  disabled={!cloudSync.authReady || cloudSync.signingIn}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-gold-500/35 bg-gold-500/10 px-2.5 py-1.5 text-xs font-medium text-gold-300 transition-colors hover:bg-gold-500/20 disabled:opacity-50"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  {cloudSync.signingIn ? 'Signing in...' : 'Sign in with Google'}
+                </button>
+              </div>
+            )}
+            {cloudSync.syncError && (
+              <div className="text-[10px] leading-snug text-amber-300">{cloudSync.syncError}</div>
+            )}
+          </div>
+
           <PWAInstallButton variant="sidebar" />
         </div>
       </aside>

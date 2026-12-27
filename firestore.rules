@@ -1,0 +1,234 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 512)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'preferredSymbol', 'accountBalanceUsd', 'riskPerTradePct',
+        'maxContracts', 'dailyMaxLossUsd', 'totalReserveUsd',
+        'alertsEnabled', 'newsAlertsEnabled', 'minDispatchScore',
+        'soundPreset', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'preferredSymbol', 'accountBalanceUsd', 'riskPerTradePct',
+        'maxContracts', 'dailyMaxLossUsd', 'totalReserveUsd',
+        'alertsEnabled', 'newsAlertsEnabled', 'minDispatchScore',
+        'soundPreset', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+      data.preferredSymbol in ['MGC', 'GC'] &&
+      data.accountBalanceUsd is number && data.accountBalanceUsd > 0 && data.accountBalanceUsd <= 100000000 &&
+      data.riskPerTradePct is number && data.riskPerTradePct >= 0.1 && data.riskPerTradePct <= 10 &&
+      data.maxContracts is int && data.maxContracts >= 1 && data.maxContracts <= 100 &&
+      data.dailyMaxLossUsd is number && data.dailyMaxLossUsd >= 0 && data.dailyMaxLossUsd <= 10000000 &&
+      data.totalReserveUsd is number && data.totalReserveUsd >= 0 && data.totalReserveUsd <= 10000000 &&
+      data.alertsEnabled is bool &&
+      data.newsAlertsEnabled is bool &&
+      data.minDispatchScore is int && data.minDispatchScore >= 20 && data.minDispatchScore <= 95 &&
+      data.soundPreset is string && data.soundPreset.size() >= 1 && data.soundPreset.size() <= 40 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTrade(data, userId, tradeId) {
+      return data.keys().hasAll([
+        'uid', 'id', 'date', 'asset', 'direction', 'strategy',
+        'entryPrice', 'stopLoss', 'takeProfit', 'positionSize',
+        'sizeUnit', 'fees', 'riskAmount', 'status', 'session',
+        'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'id', 'date', 'asset', 'direction', 'strategy',
+        'entryPrice', 'stopLoss', 'takeProfit', 'exitPrice', 'positionSize',
+        'sizeUnit', 'instrument', 'fees', 'riskAmount', 'pnl', 'rMultiple', 'status',
+        'session', 'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+      isValidId(data.id) && data.id == tradeId &&
+      data.date is string && data.date.size() >= 1 && data.date.size() <= 32 &&
+      data.asset == 'XAUUSD' &&
+      data.direction in ['LONG', 'SHORT'] &&
+      data.strategy is string && data.strategy.size() >= 1 && data.strategy.size() <= 160 &&
+      data.entryPrice is number && data.entryPrice > 0 &&
+      data.stopLoss is number && data.stopLoss > 0 &&
+      data.takeProfit is number && data.takeProfit > 0 &&
+      (!('exitPrice' in data) || (data.exitPrice is number && data.exitPrice > 0)) &&
+      data.positionSize is number && data.positionSize > 0 &&
+      data.sizeUnit in ['lots', 'contracts'] &&
+      (!('instrument' in data) || data.instrument in ['XAUUSD', 'MGC', 'GC']) &&
+      data.fees is number && data.fees >= 0 &&
+      data.riskAmount is number && data.riskAmount >= 0 &&
+      (!('pnl' in data) || data.pnl is number) &&
+      (!('rMultiple' in data) || data.rMultiple is number) &&
+      data.status in ['OPEN', 'WIN', 'LOSS', 'BREAKEVEN'] &&
+      data.session is string && data.session.size() >= 1 && data.session.size() <= 80 &&
+      data.notes is string && data.notes.size() <= 1000 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAlert(data, userId, alertId) {
+      return data.keys().hasAll([
+        'uid', 'id', 'timestamp', 'asset', 'interval',
+        'verdict', 'score', 'price', 'strategy', 'stopLoss', 'tp2', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'id', 'timestamp', 'asset', 'interval',
+        'verdict', 'score', 'price', 'strategy', 'stopLoss', 'tp2',
+        'dispatchScore', 'candleCloseAt', 'confirmed', 'createdAt'
+      ]) &&
+      data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+      isValidId(data.id) && data.id == alertId &&
+      data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64 &&
+      data.asset == 'XAUUSD' &&
+      data.interval is string && data.interval.size() >= 1 && data.interval.size() <= 16 &&
+      data.verdict in ['STRONG BUY', 'BUY', 'NEUTRAL', 'SELL', 'STRONG SELL'] &&
+      data.score is number && data.score >= -100 && data.score <= 100 &&
+      data.price is number && data.price > 0 &&
+      data.strategy is string && data.strategy.size() >= 1 && data.strategy.size() <= 160 &&
+      data.stopLoss is number && data.stopLoss > 0 &&
+      data.tp2 is number && data.tp2 > 0 &&
+      (!('dispatchScore' in data) || (data.dispatchScore is number && data.dispatchScore >= 0 && data.dispatchScore <= 100)) &&
+      (!('candleCloseAt' in data) || (data.candleCloseAt is string && data.candleCloseAt.size() <= 64)) &&
+      (!('confirmed' in data) || data.confirmed is bool) &&
+      data.createdAt is timestamp;
+    }
+
+    // Startup connectivity check document
+    match /test/{docId} {
+      allow get: if docId == 'connection' && isSignedIn();
+    }
+
+    // Owner Workspace Root Profile (No PII stored here)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+
+      // Isolated Owner-Only Private Account PII + Personal NinjaTrader Settings
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId in ['account', 'settings'] &&
+          isOwner(userId) && existing().uid == request.auth.uid;
+
+        allow create: if isValidId(userId) && isOwner(userId) && (
+          (docId == 'account' && isValidPrivateAccount(incoming(), userId) && incoming().updatedAt == request.time) ||
+          (docId == 'settings' && isValidSettings(incoming(), userId) && incoming().updatedAt == request.time)
+        );
+
+        allow update: if isValidId(userId) && isOwner(userId) && (
+          (
+            docId == 'account' &&
+            isValidPrivateAccount(incoming(), userId) &&
+            incoming().uid == existing().uid &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+          ) ||
+          (
+            docId == 'settings' &&
+            isValidSettings(incoming(), userId) &&
+            incoming().uid == existing().uid &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'preferredSymbol', 'accountBalanceUsd', 'riskPerTradePct',
+              'maxContracts', 'dailyMaxLossUsd', 'totalReserveUsd',
+              'alertsEnabled', 'newsAlertsEnabled', 'minDispatchScore',
+              'soundPreset', 'updatedAt'
+            ])
+          )
+        );
+      }
+
+      // Synced Trade Journal Subcollection
+      match /trades/{tradeId} {
+        allow get: if isValidId(userId) && isValidId(tradeId) &&
+          isOwner(userId) && existing().uid == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(tradeId) &&
+          isOwner(userId) &&
+          isValidTrade(incoming(), userId, tradeId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(tradeId) &&
+          isOwner(userId) &&
+          isValidTrade(incoming(), userId, tradeId) &&
+          existing().status == 'OPEN' &&
+          incoming().uid == existing().uid &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'exitPrice', 'pnl', 'rMultiple', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(tradeId) &&
+          isOwner(userId) && existing().uid == request.auth.uid;
+      }
+
+      // Synced Confirmed Signal Alert Subcollection
+      match /alerts/{alertId} {
+        allow get: if isValidId(userId) && isValidId(alertId) &&
+          isOwner(userId) && existing().uid == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(alertId) &&
+          isOwner(userId) &&
+          isValidAlert(incoming(), userId, alertId) &&
+          incoming().createdAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(alertId) &&
+          isOwner(userId) && existing().uid == request.auth.uid;
+      }
+    }
+  }
+}

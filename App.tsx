@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Activity, Calculator, Menu, RefreshCw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import SignalsView from './components/SignalsView';
@@ -9,28 +9,13 @@ import PWAInstallButton from './components/PWAInstallButton';
 import OfflineIndicator from './components/OfflineIndicator';
 import AppUpdateBanner from './components/AppUpdateBanner';
 import { useAppUpdater } from './hooks/useAppUpdater';
+import { useCloudSync } from './hooks/useCloudSync';
 import {
   AssetSymbol,
   CalculatorPrefill,
-  JournalTrade,
   LiveSignal,
   NavSection,
-  SignalAlertEntry,
 } from './types';
-
-const STORAGE_KEYS = {
-  trades: 'aurum_gold_trades_v1',
-  alerts: 'aurum_gold_signal_alerts_v1',
-};
-
-function readStorage<T>(key: string, fallback: T): T {
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 const SECTION_TITLES: Record<NavSection, string> = {
   SIGNALS: 'Live Signals',
@@ -42,35 +27,10 @@ const SECTION_TITLES: Record<NavSection, string> = {
 const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<NavSection>('SIGNALS');
   const [activeAsset] = useState<AssetSymbol>('XAUUSD');
-  const [trades, setTrades] = useState<JournalTrade[]>(() =>
-    readStorage<JournalTrade[]>(STORAGE_KEYS.trades, [])
-  );
-  const [alertLog, setAlertLog] = useState<SignalAlertEntry[]>(() =>
-    readStorage<SignalAlertEntry[]>(STORAGE_KEYS.alerts, [])
-  );
   const [calculatorPrefill, setCalculatorPrefill] = useState<CalculatorPrefill | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const updater = useAppUpdater();
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.trades, JSON.stringify(trades));
-    } catch {
-      // ignore
-    }
-  }, [trades]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.alerts, JSON.stringify(alertLog.slice(0, 50)));
-    } catch {
-      // ignore
-    }
-  }, [alertLog]);
-
-  const handleRecordAlert = useCallback((entry: SignalAlertEntry) => {
-    setAlertLog((prev) => prev.some(a => a.id === entry.id) ? prev : [entry, ...prev].slice(0, 50));
-  }, []);
+  const cloud = useCloudSync();
 
   const handleSendSignalToCalculator = (signal: LiveSignal) => {
     setCalculatorPrefill({
@@ -84,7 +44,7 @@ const App: React.FC = () => {
     setActiveSection('RISK');
   };
 
-  const openTradeCount = trades.filter((t) => t.status === 'OPEN').length;
+  const openTradeCount = cloud.trades.filter((t) => t.status === 'OPEN').length;
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#0b0e12] text-slate-100">
@@ -92,10 +52,11 @@ const App: React.FC = () => {
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         openTradeCount={openTradeCount}
-        alertCount={alertLog.length}
+        alertCount={cloud.alertLog.length}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         updater={updater}
+        cloudSync={cloud}
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -174,11 +135,14 @@ const App: React.FC = () => {
           <AppUpdateBanner updater={updater} />
           <div className={activeSection === 'SIGNALS' ? '' : 'hidden'}>
             <SignalsView
-              alertLog={alertLog}
-              onRecordAlert={handleRecordAlert}
-              onClearAlertLog={() => setAlertLog([])}
+              alertLog={cloud.alertLog}
+              onRecordAlert={cloud.recordAlert}
+              onClearAlertLog={cloud.clearAlertLog}
               onSendSignalToCalculator={handleSendSignalToCalculator}
               onOpenChart={() => setActiveSection('OVERVIEW')}
+              settings={cloud.settings}
+              onUpdateSettings={cloud.updateSettings}
+              onAddTrade={cloud.addTrade}
             />
           </div>
 
@@ -189,14 +153,12 @@ const App: React.FC = () => {
           {activeSection === 'RISK' && (
             <RiskJournalView
               activeAsset={activeAsset}
-              trades={trades}
-              onAddTrade={(trade) => setTrades((prev) => [trade, ...prev])}
-              onUpdateTrade={(id, patch) =>
-                setTrades((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)))
-              }
-              onDeleteTrade={(id) =>
-                setTrades((prev) => prev.filter((t) => t.id !== id))
-              }
+              trades={cloud.trades}
+              settings={cloud.settings}
+              onUpdateSettings={cloud.updateSettings}
+              onAddTrade={cloud.addTrade}
+              onUpdateTrade={cloud.updateTrade}
+              onDeleteTrade={cloud.deleteTrade}
               prefill={calculatorPrefill}
               onConsumePrefill={() => setCalculatorPrefill(null)}
             />

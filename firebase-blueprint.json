@@ -1,0 +1,168 @@
+{
+  "entities": {
+    "UserWorkspaceProfile": {
+      "title": "User Workspace Profile",
+      "description": "Public-safe user identity summary for Aurum Gold Desk.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt", "updatedAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "User Private Account",
+      "description": "Strictly owner-only PII document isolating user email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "UserWorkspaceSettings": {
+      "title": "Personal NinjaTrader & Alert Settings",
+      "description": "Synced Personal NinjaTrader GC/MGC account parameters and alert configuration across web and APK.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "preferredSymbol": { "type": "string", "enum": ["MGC", "GC"] },
+        "accountBalanceUsd": { "type": "number" },
+        "riskPerTradePct": { "type": "number" },
+        "maxContracts": { "type": "integer" },
+        "dailyMaxLossUsd": { "type": "number" },
+        "totalReserveUsd": { "type": "number" },
+        "alertsEnabled": { "type": "boolean" },
+        "newsAlertsEnabled": { "type": "boolean" },
+        "minDispatchScore": { "type": "integer" },
+        "soundPreset": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "preferredSymbol",
+        "accountBalanceUsd",
+        "riskPerTradePct",
+        "maxContracts",
+        "dailyMaxLossUsd",
+        "totalReserveUsd",
+        "alertsEnabled",
+        "newsAlertsEnabled",
+        "minDispatchScore",
+        "soundPreset",
+        "updatedAt"
+      ]
+    },
+    "CloudJournalTrade": {
+      "title": "Synced Gold Trade Journal Entry",
+      "description": "Gold XAU/USD or COMEX GC/MGC trade record synced across devices.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 32 },
+        "asset": { "type": "string", "enum": ["XAUUSD"] },
+        "direction": { "type": "string", "enum": ["LONG", "SHORT"] },
+        "strategy": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "entryPrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "takeProfit": { "type": "number" },
+        "exitPrice": { "type": "number" },
+        "positionSize": { "type": "number" },
+        "sizeUnit": { "type": "string", "enum": ["lots", "contracts"] },
+        "instrument": { "type": "string", "enum": ["XAUUSD", "MGC", "GC"] },
+        "fees": { "type": "number" },
+        "riskAmount": { "type": "number" },
+        "pnl": { "type": "number" },
+        "rMultiple": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "WIN", "LOSS", "BREAKEVEN"] },
+        "session": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "date",
+        "asset",
+        "direction",
+        "strategy",
+        "entryPrice",
+        "stopLoss",
+        "takeProfit",
+        "positionSize",
+        "sizeUnit",
+        "fees",
+        "riskAmount",
+        "status",
+        "session",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudSignalAlert": {
+      "title": "Synced Confirmed Signal Alert",
+      "description": "Confirmed 7-gate Gold dispatch entry synced across web and APK.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "asset": { "type": "string", "enum": ["XAUUSD"] },
+        "interval": { "type": "string", "maxLength": 16 },
+        "verdict": { "type": "string", "enum": ["STRONG BUY", "BUY", "NEUTRAL", "SELL", "STRONG SELL"] },
+        "score": { "type": "number" },
+        "price": { "type": "number" },
+        "strategy": { "type": "string", "maxLength": 160 },
+        "stopLoss": { "type": "number" },
+        "tp2": { "type": "number" },
+        "dispatchScore": { "type": "number" },
+        "candleCloseAt": { "type": "string", "maxLength": 64 },
+        "confirmed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "timestamp",
+        "asset",
+        "interval",
+        "verdict",
+        "score",
+        "price",
+        "strategy",
+        "stopLoss",
+        "tp2",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceProfile" },
+      "description": "Owner-only workspace identity document."
+    },
+    "/users/{userId}/private/account": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Owner-only PII document storing verified user email."
+    },
+    "/users/{userId}/private/settings": {
+      "schema": { "$ref": "#/entities/UserWorkspaceSettings" },
+      "description": "Owner-only Personal NinjaTrader GC/MGC account rules and alert preferences."
+    },
+    "/users/{userId}/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/CloudJournalTrade" },
+      "description": "Owner-only Gold trade journal subcollection."
+    },
+    "/users/{userId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/CloudSignalAlert" },
+      "description": "Owner-only confirmed 7-gate signal dispatch history subcollection."
+    }
+  }
+}

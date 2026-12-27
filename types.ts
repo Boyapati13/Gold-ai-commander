@@ -22,7 +22,8 @@ export interface JournalTrade {
   takeProfit: number;
   exitPrice?: number;
   positionSize: number;
-  sizeUnit: 'lots';
+  sizeUnit: 'lots' | 'contracts';
+  instrument?: 'XAUUSD' | 'MGC' | 'GC';
   fees: number;
   riskAmount: number;
   pnl?: number;
@@ -30,6 +31,20 @@ export interface JournalTrade {
   status: TradeStatus;
   session: string;
   notes: string;
+}
+
+export interface PersonalAccountSettings {
+  preferredSymbol: 'MGC' | 'GC';
+  accountBalanceUsd: number;
+  riskPerTradePct: number;
+  maxContracts: number;
+  dailyMaxLossUsd: number;
+  totalReserveUsd: number;
+  alertsEnabled: boolean;
+  newsAlertsEnabled: boolean;
+  minDispatchScore: number;
+  soundPreset: string;
+  propFirmMode: boolean;
 }
 
 export interface CalculatorPrefill {
@@ -552,6 +567,7 @@ export interface GoldEventReactionRow {
   timeUtc: string;
   maltaTime: string;
   exchangeSession: string;
+  sessionBucket: 'NY COMEX Core' | 'NY Afternoon / FOMC' | 'London / Europe' | 'Asia / Globex' | 'Settlement Break';
   contract: string;
   resolution: '5m' | '15m' | null;
   overlapping: boolean;
