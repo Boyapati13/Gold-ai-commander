@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, Calculator, Menu } from 'lucide-react';
+import { Activity, Calculator, Menu, RefreshCw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import SignalsView from './components/SignalsView';
 import BacktesterView from './components/BacktesterView';
@@ -122,6 +122,33 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={
+                updater.swNeedRefresh || updater.webVersionChanged
+                  ? updater.applyWebUpdate
+                  : updater.checkNow
+              }
+              disabled={updater.checking}
+              aria-label="Check for app updates"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                updater.swNeedRefresh || updater.webVersionChanged || updater.apkUpdateAvailable
+                  ? 'border-gold-500/45 bg-gold-500/15 text-gold-300 hover:bg-gold-500/25'
+                  : 'border-white/[0.12] bg-white/[0.04] text-slate-200 hover:border-gold-500/40 hover:text-gold-300'
+              }`}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${updater.checking ? 'animate-spin' : ''}`} />
+              <span className="sm:hidden">
+                {updater.swNeedRefresh || updater.webVersionChanged || updater.apkUpdateAvailable
+                  ? 'Update Ready'
+                  : 'Update'}
+              </span>
+              <span className="hidden sm:inline">
+                {updater.swNeedRefresh || updater.webVersionChanged || updater.apkUpdateAvailable
+                  ? 'Update Ready'
+                  : 'Check Updates'}
+              </span>
+            </button>
             <PWAInstallButton variant="header" />
             {activeSection === 'SIGNALS' ? (
               <button

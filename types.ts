@@ -536,6 +536,62 @@ export interface NinjaTraderGoldFeed {
   error?: string;
 }
 
+export interface GoldEventReactionHorizonPoint {
+  minutes: number;
+  price: number | null;
+  observedAt: string | null;
+  returnPct: number | null;
+}
+
+export interface GoldEventReactionRow {
+  id: string;
+  title: string;
+  category: string;
+  source: string;
+  url: string;
+  timeUtc: string;
+  maltaTime: string;
+  exchangeSession: string;
+  contract: string;
+  resolution: '5m' | '15m' | null;
+  overlapping: boolean;
+  status: 'observed' | 'closed_or_outside_window' | 'awaiting_horizon';
+  baselinePrice: number | null;
+  baselineAt: string | null;
+  excursionHighPct: number | null;
+  excursionLowPct: number | null;
+  reactions: GoldEventReactionHorizonPoint[];
+}
+
+export interface GoldEventReactionHorizonSummary {
+  minutes: number;
+  sampleCount: number;
+  missingCount: number;
+  positiveCount: number;
+  negativeCount: number;
+  meanReturnPct: number | null;
+  medianReturnPct: number | null;
+}
+
+export interface GoldEventReactionResponse {
+  updatedAt: string;
+  contract: string;
+  lookbackDays: number;
+  exchangeTimezone: string;
+  calendarSources: { source: string; url: string; ok: boolean }[];
+  candles5mCount: number;
+  candles15mCount: number;
+  summary: {
+    totalEventsConsidered: number;
+    observedCount: number;
+    nonOverlappingObservedCount: number;
+    missingBaselineCount: number;
+    overlappingCount: number;
+    horizons: GoldEventReactionHorizonSummary[];
+  };
+  events: GoldEventReactionRow[];
+}
+
 export interface AppBuildInfo {
   version: string;
   versionCode: number;

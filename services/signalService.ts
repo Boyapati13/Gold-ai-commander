@@ -3,6 +3,7 @@ import {
   AssetSymbol,
   BacktestResponse,
   EconomicCalendarResponse,
+  GoldEventReactionResponse,
   GoldFuturesScannerResponse,
   LiveSignal,
   NewsAlertsResponse,
@@ -16,6 +17,7 @@ import {
   runMultiTimeframeScanner,
 } from '../signalEngine.js';
 import { runBacktestComparison } from '../backtestEngine.js';
+import { computeLiveGoldEventReactions } from '../research/event-reactions.js';
 import {
   fetchGoldNewsAlerts as fetchGoldNewsAlertsServer,
   fetchGoldNewsAlertsClient,
@@ -63,6 +65,14 @@ export async function fetchGoldFuturesScanner(): Promise<GoldFuturesScannerRespo
   const api = await tryApiJson<GoldFuturesScannerResponse>('/api/futures/scanner');
   if (api) return api;
   return runFuturesScanner();
+}
+
+export async function fetchGoldEventReactions(lookbackDays = 30): Promise<GoldEventReactionResponse> {
+  const api = await tryApiJson<GoldEventReactionResponse>(
+    `/api/futures/event-reactions?lookbackDays=${encodeURIComponent(String(lookbackDays))}`
+  );
+  if (api) return api;
+  return computeLiveGoldEventReactions(lookbackDays);
 }
 
 export async function fetchGoldNewsAlerts(force = false): Promise<NewsAlertsResponse> {

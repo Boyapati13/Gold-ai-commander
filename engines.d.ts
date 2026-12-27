@@ -65,3 +65,8 @@ declare module './research/risk-guardian.js' {
     advisoryOnly?: boolean;
   };
 }
+
+declare module './research/event-reactions.js' {
+  import type { GoldEventReactionResponse } from './types';
+  export function computeLiveGoldEventReactions(lookbackDays?: number): Promise<GoldEventReactionResponse>;
+}

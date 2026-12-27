@@ -6,6 +6,7 @@ const SOURCES = [
 ];
 const TTL = 15 * 60_000;
 let cached = null;
+let cachedAll = null;
 let pending = null;
 
 const eastern = new Intl.DateTimeFormat('en-US', {
@@ -119,6 +120,20 @@ export function upcomingEvents(events, now = Date.now()) {
   });
 }
 
+export function recentReleasedEvents(events, lookbackDays = 30, now = Date.now()) {
+  const seen = new Set();
+  const minTime = now - lookbackDays * 86400_000;
+  const maxTime = now - 5 * 60_000;
+  return [...events]
+    .sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+    .filter(e => {
+      const t = Date.parse(e.time);
+      if (!Number.isFinite(t) || t < minTime || t > maxTime || seen.has(e.id)) return false;
+      seen.add(e.id);
+      return true;
+    });
+}
+
 export async function fetchEconomicCalendar(force = false) {
   const now = Date.now();
   if (!force && cached && now - Date.parse(cached.updatedAt) < TTL) return cached;
@@ -136,16 +151,42 @@ export async function fetchEconomicCalendar(force = false) {
         return { source: source.id, url: source.homepage, ok: false, events: [] };
       }
     }));
+    const updatedAt = new Date().toISOString();
+    const sources = responses.map(({ source, url, ok }) => ({ source, url, ok }));
+    const allEvents = responses.flatMap(r => r.events);
+    cachedAll = { updatedAt, sources, allEvents };
     cached = {
-      updatedAt: new Date().toISOString(),
-      sources: responses.map(({ source, url, ok }) => ({ source, url, ok })),
-      events: upcomingEvents(responses.flatMap(r => r.events)),
+      updatedAt,
+      sources,
+      events: upcomingEvents(allEvents),
     };
     return cached;
   })();
   try { return await pending; } finally { pending = null; }
 }
 
+export async function fetchRecentEconomicReleases(lookbackDays = 30, force = false) {
+  const cal = await fetchEconomicCalendar(force);
+  const allEvents = cachedAll?.allEvents || cal.events;
+  return {
+    updatedAt: cal.updatedAt,
+    sources: cal.sources,
+    events: recentReleasedEvents(allEvents, lookbackDays),
+  };
+}
+
 export function formatMaltaTime(time) {
   return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Malta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(time));
+}
+
+export function formatChicagoSession(time) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'short',
+  }).format(new Date(time));
 }

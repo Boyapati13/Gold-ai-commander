@@ -39,6 +39,7 @@ export interface AppUpdaterState {
   checking: boolean;
   lastCheckedAt: string | null;
   statusNote: string | null;
+  manualFeedbackVisible: boolean;
   checkNow: () => Promise<void>;
   applyWebUpdate: () => Promise<void>;
   dismissBanner: () => void;
@@ -53,6 +54,7 @@ export function useAppUpdater(): AppUpdaterState {
   const [checking, setChecking] = useState(false);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [manualFeedbackVisible, setManualFeedbackVisible] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
   const swRegistrationRef = useRef<ServiceWorkerRegistration | null>(null);
@@ -62,6 +64,7 @@ export function useAppUpdater(): AppUpdaterState {
     async (manual = false) => {
       if (manual) {
         setChecking(true);
+        setManualFeedbackVisible(true);
         setStatusNote('Checking for updates...');
       }
       try {
@@ -216,8 +219,12 @@ export function useAppUpdater(): AppUpdaterState {
     checking,
     lastCheckedAt,
     statusNote,
+    manualFeedbackVisible,
     checkNow: () => checkRemoteVersion(true),
     applyWebUpdate,
-    dismissBanner: () => setDismissed(true),
+    dismissBanner: () => {
+      setDismissed(true);
+      setManualFeedbackVisible(false);
+    },
   };
 }

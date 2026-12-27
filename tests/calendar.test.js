@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { easternToUtc, parseIcs, parseFed, upcomingEvents, formatMaltaTime } from '../economicCalendar.js';
+import {
+  easternToUtc,
+  formatChicagoSession,
+  formatMaltaTime,
+  parseFed,
+  parseIcs,
+  recentReleasedEvents,
+  upcomingEvents,
+} from '../economicCalendar.js';
 const bls = { id:'BLS', homepage:'https://www.bls.gov/schedule/' };
 const bea = { id:'BEA', homepage:'https://www.bea.gov/news/schedule' };
 const fed = { id:'Federal Reserve', homepage:'https://www.federalreserve.gov/newsevents/calendar.htm' };
@@ -38,4 +46,19 @@ test('Fed calendar uses explicit published release times and ignores unconfirmed
   assert.equal(events.length, 2);
   assert.equal(events[0].time, '2027-01-27T19:00:00.000Z');
   assert.equal(upcomingEvents([...events, ...events], Date.parse('2027-01-20')).length, 2);
+});
+
+test('recentReleasedEvents deduplicates and filters strictly to past lookback window with Chicago session DST label', () => {
+  const now = Date.parse('2027-01-20T15:00:00Z');
+  const list = [
+    { id: 'too-old', time: '2026-12-01T13:30:00.000Z' },
+    { id: 'recent-1', time: '2027-01-13T13:30:00.000Z' },
+    { id: 'recent-1', time: '2027-01-13T13:30:00.000Z' },
+    { id: 'recent-2', time: '2027-01-20T14:00:00.000Z' },
+    { id: 'future', time: '2027-01-27T19:00:00.000Z' },
+  ];
+  const recent = recentReleasedEvents(list, 30, now);
+  assert.deepEqual(recent.map((e) => e.id), ['recent-2', 'recent-1']);
+  assert.match(formatChicagoSession('2027-01-13T13:30:00.000Z'), /07:30\s+CST/);
+  assert.match(formatChicagoSession('2027-06-16T18:00:00.000Z'), /13:00\s+CDT/);
 });

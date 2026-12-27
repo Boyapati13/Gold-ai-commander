@@ -29,6 +29,7 @@ import {
   renderNinjaTraderCallbackHtml,
   saveNinjaTraderSession,
 } from './research/ninjatrader-oauth.js';
+import { computeLiveGoldEventReactions } from './research/event-reactions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -232,6 +233,17 @@ app.get('/api/futures/scanner', async (req, res) => {
     return res.json(data);
   } catch (error) {
     return res.status(502).json({ error: error?.message || 'Unable to scan COMEX Gold Futures.' });
+  }
+});
+
+app.get('/api/futures/event-reactions', async (req, res) => {
+  const daysRaw = Number(req.query.lookbackDays);
+  const lookbackDays = Number.isFinite(daysRaw) ? Math.max(1, Math.min(60, Math.round(daysRaw))) : 30;
+  try {
+    const data = await computeLiveGoldEventReactions(lookbackDays);
+    return res.json(data);
+  } catch (error) {
+    return res.status(502).json({ error: error?.message || 'Unable to compute gold event reaction study.' });
   }
 });
 

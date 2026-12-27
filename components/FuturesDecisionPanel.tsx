@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   Calculator,
+  CalendarClock,
   LineChart,
   LogOut,
   Plug,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   disconnectNinjaTrader,
+  fetchGoldEventReactions,
   fetchGoldFuturesScanner,
   fetchNinjaTraderAuthUrl,
   fetchNinjaTraderGoldFeed,
@@ -17,6 +19,7 @@ import {
 } from '../services/signalService';
 import {
   AssetSymbol,
+  GoldEventReactionResponse,
   GoldFuturesScannerResponse,
   GoldFuturesSignal,
   LiveSignal,
@@ -44,6 +47,11 @@ function fmtPrice(v: number | null | undefined) {
   return v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function fmtPct(v: number | null | undefined) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  return `${v > 0 ? '+' : ''}${v.toFixed(2)}%`;
+}
+
 function verdictTone(verdict: SignalVerdict): { text: string; bg: string; border: string } {
   if (verdict === 'STRONG BUY') return { text: 'text-emerald-300', bg: 'bg-emerald-500/15', border: 'border-emerald-500/40' };
   if (verdict === 'BUY') return { text: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/25' };
@@ -69,7 +77,9 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   onSummaryChange,
 }) => {
   const [futuresScan, setFuturesScan] = useState<GoldFuturesScannerResponse | null>(null);
+  const [eventStudy, setEventStudy] = useState<GoldEventReactionResponse | null>(null);
   const [loadingFutures, setLoadingFutures] = useState<boolean>(true);
+  const [loadingEvents, setLoadingEvents] = useState<boolean>(true);
   const [futuresError, setFuturesError] = useState<string | null>(null);
 
   const [ntEnv, setNtEnv] = useState<'demo' | 'live'>('demo');
@@ -106,17 +116,21 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
 
   const refreshFutures = useCallback(async () => {
     setLoadingFutures(true);
+    setLoadingEvents(true);
     setFuturesError(null);
     try {
-      const [scan] = await Promise.all([
+      const [scan, eventsResp] = await Promise.all([
         fetchGoldFuturesScanner(),
+        fetchGoldEventReactions(30).catch(() => null),
         loadBrokerAndFeed(),
       ]);
       setFuturesScan(scan);
+      setEventStudy(eventsResp);
     } catch (err: any) {
       setFuturesError(err?.message || 'Unable to load COMEX Gold Futures data.');
     } finally {
       setLoadingFutures(false);
+      setLoadingEvents(false);
     }
   }, [loadBrokerAndFeed]);
 
@@ -655,6 +669,138 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
           </section>
         </div>
       )}
+
+      {/* COMEX Gold Event-Reaction Study (Point-in-time completed GC=F bars vs BLS/BEA/Fed) */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#11161d]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-3.5">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-gold-400" />
+              <h2 className="font-display text-sm font-semibold text-slate-100">
+                COMEX Gold Event-Reaction Study (GC=F)
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400">
+              BLS · BEA · Federal Reserve (Last 30 days) · Point-in-time completed futures bars · America/Chicago
+            </p>
+          </div>
+          <div className="font-mono text-xs text-slate-400 tabular-nums">
+            {eventStudy
+              ? `${eventStudy.summary.observedCount}/${eventStudy.summary.totalEventsConsidered} Observed · ${eventStudy.summary.overlappingCount} Overlapping Excluded`
+              : loadingEvents
+                ? 'Computing point-in-time reactions...'
+                : 'Unavailable'}
+          </div>
+        </div>
+
+        {loadingEvents && !eventStudy ? (
+          <div className="space-y-2 p-5">
+            <div className="h-10 rounded-lg bg-white/[0.04] animate-pulse" />
+            <div className="h-24 rounded-lg bg-white/[0.04] animate-pulse" />
+          </div>
+        ) : eventStudy ? (
+          <div className="divide-y divide-white/[0.08]">
+            <div className="grid grid-cols-2 divide-x divide-white/[0.06] sm:grid-cols-4">
+              {eventStudy.summary.horizons.map((h) => (
+                <div key={h.minutes} className="p-4">
+                  <div className="text-xs text-slate-400">+{h.minutes}m Horizon (Non-Overlapping)</div>
+                  <div
+                    className={`mt-1 font-mono text-base font-semibold tabular-nums ${
+                      h.medianReturnPct === null
+                        ? 'text-slate-400'
+                        : h.medianReturnPct > 0
+                          ? 'text-emerald-400'
+                          : h.medianReturnPct < 0
+                            ? 'text-red-400'
+                            : 'text-slate-200'
+                    }`}
+                  >
+                    Median {fmtPct(h.medianReturnPct)}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                    Mean {fmtPct(h.meanReturnPct)} · n={h.sampleCount} ({h.positiveCount}↑ / {h.negativeCount}↓)
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {eventStudy.events.length === 0 ? (
+              <div className="px-5 py-6 text-xs text-slate-400">
+                No scheduled BLS, BEA, or FOMC releases fell within the completed {eventStudy.lookbackDays}-day study window.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/[0.08] text-slate-400">
+                      <th className="px-4 py-2.5 font-medium">Release</th>
+                      <th className="px-4 py-2.5 font-medium">Session (CT)</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Pre Price</th>
+                      <th className="px-4 py-2.5 text-right font-medium">+5m</th>
+                      <th className="px-4 py-2.5 text-right font-medium">+15m</th>
+                      <th className="px-4 py-2.5 text-right font-medium">+30m</th>
+                      <th className="px-4 py-2.5 text-right font-medium">+60m</th>
+                      <th className="px-4 py-2.5 text-right font-medium">60m Excursion</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.05]">
+                    {eventStudy.events.map((ev) => {
+                      const r5 = ev.reactions.find((r) => r.minutes === 5)?.returnPct ?? null;
+                      const r15 = ev.reactions.find((r) => r.minutes === 15)?.returnPct ?? null;
+                      const r30 = ev.reactions.find((r) => r.minutes === 30)?.returnPct ?? null;
+                      const r60 = ev.reactions.find((r) => r.minutes === 60)?.returnPct ?? null;
+                      const retColor = (val: number | null) =>
+                        val === null
+                          ? 'text-slate-500'
+                          : val > 0
+                            ? 'text-emerald-400'
+                            : val < 0
+                              ? 'text-red-400'
+                              : 'text-slate-300';
+                      return (
+                        <tr key={ev.id} className="hover:bg-white/[0.02]">
+                          <td className="px-4 py-2.5">
+                            <div className="font-medium text-slate-100">{ev.category}</div>
+                            <div className="text-[11px] text-slate-400">
+                              {ev.source}
+                              {ev.resolution ? ` · ${ev.resolution} bars` : ''}
+                              {ev.overlapping ? ' · Overlapping (±60m)' : ''}
+                              {ev.status === 'closed_or_outside_window' ? ' · Closed / outside bar window' : ''}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-[11px] text-slate-300 whitespace-nowrap tabular-nums">
+                            {ev.exchangeSession}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono text-slate-200 tabular-nums">
+                            {ev.baselinePrice !== null ? `$${fmtPrice(ev.baselinePrice)}` : '—'}
+                          </td>
+                          <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${retColor(r5)}`}>{fmtPct(r5)}</td>
+                          <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${retColor(r15)}`}>{fmtPct(r15)}</td>
+                          <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${retColor(r30)}`}>{fmtPct(r30)}</td>
+                          <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${retColor(r60)}`}>{fmtPct(r60)}</td>
+                          <td className="px-4 py-2.5 text-right font-mono text-[11px] text-slate-300 whitespace-nowrap tabular-nums">
+                            {ev.excursionHighPct !== null && ev.excursionLowPct !== null
+                              ? `${fmtPct(ev.excursionLowPct)} / ${fmtPct(ev.excursionHighPct)}`
+                              : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="px-5 py-3 text-[11px] text-slate-400">
+              Observed point-in-time returns from completed COMEX GC=F bars ({eventStudy.candles5mCount} 5m / {eventStudy.candles15mCount} 15m bars). Missing or closed-session baselines remain &ldquo;—&rdquo;; historical event reactions are empirical observations, not win probabilities.
+            </div>
+          </div>
+        ) : (
+          <div className="px-5 py-6 text-xs text-slate-400">
+            Event-reaction study temporarily unavailable. Click Refresh Futures above to retry.
+          </div>
+        )}
+      </section>
     </div>
   );
 };

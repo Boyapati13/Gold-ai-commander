@@ -9,8 +9,9 @@ interface AppUpdateBannerProps {
 const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({ updater }) => {
   const showWebUpdate = !updater.isNativeApk && (updater.swNeedRefresh || updater.webVersionChanged);
   const showApkUpdate = updater.isNativeApk && updater.apkUpdateAvailable && updater.remoteRelease;
+  const showManualStatus = updater.manualFeedbackVisible && Boolean(updater.statusNote);
 
-  if (!showWebUpdate && !showApkUpdate) return null;
+  if (!showWebUpdate && !showApkUpdate && !showManualStatus) return null;
 
   return (
     <div className="mx-6 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold-500/35 bg-gold-500/[0.1] px-4 py-3 text-xs text-slate-100 lg:mx-8">
@@ -19,9 +20,13 @@ const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({ updater }) => {
           <span>
             <strong className="text-gold-300">App Update Ready (v{updater.remoteRelease.version})</strong> · Tap to download and install over your current APK without losing your journal.
           </span>
-        ) : (
+        ) : showWebUpdate ? (
           <span>
             <strong className="text-gold-300">New OTA Update Ready</strong> · Apply the latest trading signals, futures tools, and bug fixes cleanly.
+          </span>
+        ) : (
+          <span>
+            <strong className="text-gold-300">App Version v{updater.currentBuild.version}</strong> · {updater.statusNote}
           </span>
         )}
       </div>
@@ -38,7 +43,7 @@ const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({ updater }) => {
             <Download className="h-3.5 w-3.5" />
             Download &amp; Install APK
           </a>
-        ) : (
+        ) : showWebUpdate ? (
           <button
             type="button"
             onClick={updater.applyWebUpdate}
@@ -47,6 +52,17 @@ const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({ updater }) => {
             <RefreshCw className="h-3.5 w-3.5" />
             Reload to Update
           </button>
+        ) : (
+          <a
+            href={updater.remoteRelease?.apkUrl || updater.currentBuild.apkUrl}
+            download="AurumGoldDesk.apk"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.15] bg-[#0b0e12] px-3 py-1.5 font-medium text-slate-200 transition-colors hover:border-gold-500/40 hover:text-gold-300 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Get Latest APK
+          </a>
         )}
         <button
           type="button"
