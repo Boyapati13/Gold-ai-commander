@@ -15,6 +15,21 @@ const app = express();
 app.use(express.json({ limit: '2mb' }));
 const port = process.env.PORT || 3000;
 
+// Public readiness metadata only: never expose credentials or account data.
+app.get('/api/broker/ninjatrader/status', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const environment = process.env.NINJATRADER_ENV === 'live' ? 'live' : 'demo';
+  res.json({
+    provider: 'NinjaTrader',
+    environment,
+    endpoint: environment === 'live' ? 'https://mcp-live.tradovateapi.com/mcp' : 'https://mcp-demo.tradovateapi.com/mcp',
+    connected: false,
+    oauthImplemented: false,
+    executionEnabled: false,
+    status: 'authorization-not-implemented'
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
