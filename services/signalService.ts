@@ -1,6 +1,20 @@
 import { fetchEconomicCalendar } from '../economicCalendar.js';
-import { AssetSymbol, BacktestResponse, EconomicCalendarResponse, LiveSignal, NewsAlertsResponse, ScannerResponse } from '../types';
-import { analyzeAssetSignal, runMultiTimeframeScanner } from '../signalEngine.js';
+import {
+  AssetSymbol,
+  BacktestResponse,
+  EconomicCalendarResponse,
+  GoldFuturesScannerResponse,
+  LiveSignal,
+  NewsAlertsResponse,
+  NinjaTraderGoldFeed,
+  NinjaTraderStatus,
+  ScannerResponse,
+} from '../types';
+import {
+  analyzeAssetSignal,
+  runFuturesScanner,
+  runMultiTimeframeScanner,
+} from '../signalEngine.js';
 import { runBacktestComparison } from '../backtestEngine.js';
 import {
   fetchGoldNewsAlerts as fetchGoldNewsAlertsServer,
@@ -16,10 +30,10 @@ function isStandaloneApp(): boolean {
   return false;
 }
 
-async function tryApiJson<T>(url: string): Promise<T | null> {
+async function tryApiJson<T>(url: string, init?: RequestInit): Promise<T | null> {
   if (isStandaloneApp()) return null;
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, init);
     const contentType = response.headers.get('content-type') || '';
     if (!response.ok || !contentType.includes('application/json')) {
       return null;
@@ -43,6 +57,12 @@ export async function fetchSignalScanner(): Promise<ScannerResponse> {
   const api = await tryApiJson<ScannerResponse>('/api/signals/scanner');
   if (api) return api;
   return runMultiTimeframeScanner();
+}
+
+export async function fetchGoldFuturesScanner(): Promise<GoldFuturesScannerResponse> {
+  const api = await tryApiJson<GoldFuturesScannerResponse>('/api/futures/scanner');
+  if (api) return api;
+  return runFuturesScanner();
 }
 
 export async function fetchGoldNewsAlerts(force = false): Promise<NewsAlertsResponse> {
@@ -99,4 +119,42 @@ export async function fetchCalendar(force = false): Promise<EconomicCalendarResp
   const api = await tryApiJson<EconomicCalendarResponse>('/api/news/calendar');
   if (api && api.sources?.some(s => s.ok)) return api;
   return fetchEconomicCalendar(force);
+}
+
+export async function fetchNinjaTraderStatus(env?: 'demo' | 'live'): Promise<NinjaTraderStatus | null> {
+  const q = env ? `?env=${env}` : '';
+  return tryApiJson<NinjaTraderStatus>(`/api/broker/ninjatrader/status${q}`, {
+    credentials: 'include',
+  });
+}
+
+export async function fetchNinjaTraderAuthUrl(
+  env: 'demo' | 'live' = 'demo'
+): Promise<{ url?: string; error?: string; callbackUrl?: string }> {
+  if (isStandaloneApp()) {
+    return { error: 'NinjaTrader OAuth requires the hosted server environment.' };
+  }
+  const resp = await fetch(`/api/broker/ninjatrader/auth/url?env=${env}`, {
+    credentials: 'include',
+  });
+  return resp.json();
+}
+
+export async function disconnectNinjaTrader(): Promise<boolean> {
+  if (isStandaloneApp()) return false;
+  const resp = await fetch('/api/broker/ninjatrader/logout', {
+    method: 'POST',
+    credentials: 'include',
+  });
+  return resp.ok;
+}
+
+export async function fetchNinjaTraderGoldFeed(interval = '15m'): Promise<NinjaTraderGoldFeed | null> {
+  if (isStandaloneApp()) return null;
+  const resp = await fetch(`/api/broker/ninjatrader/gold?interval=${encodeURIComponent(interval)}`, {
+    credentials: 'include',
+  });
+  const contentType = resp.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) return null;
+  return resp.json();
 }

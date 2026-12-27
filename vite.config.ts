@@ -1,12 +1,41 @@
-import { defineConfig } from 'vite';
+import fs from 'node:fs';
+import path from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const appBuildInfo = {
+  version: process.env.APP_BUILD_VERSION || '1.0.0',
+  versionCode: Math.max(1, Number(process.env.APP_BUILD_CODE || 1) || 1),
+  commit: (process.env.GITHUB_SHA || '').slice(0, 7) || 'local',
+  builtAt: new Date().toISOString(),
+  apkUrl: 'https://github.com/Boyapati13/Gold-ai-commander/releases/latest/download/AurumGoldDesk.apk',
+  manifestUrl: 'https://github.com/Boyapati13/Gold-ai-commander/releases/latest/download/update-manifest.json',
+};
+
+function writeVersionJsonPlugin(): Plugin {
+  return {
+    name: 'write-version-json',
+    closeBundle() {
+      const outDir = path.resolve('dist');
+      if (!fs.existsSync(outDir)) return;
+      fs.writeFileSync(
+        path.join(outDir, 'version.json'),
+        JSON.stringify(appBuildInfo, null, 2)
+      );
+    },
+  };
+}
+
 export default defineConfig({
+  define: {
+    __APP_BUILD__: JSON.stringify(appBuildInfo),
+  },
   plugins: [
     react(),
+    writeVersionJsonPlugin(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       manifestFilename: 'manifest.json',
       includeAssets: [
         'icon.svg',
@@ -51,12 +80,11 @@ export default defineConfig({
         ],
       },
       workbox: {
-        skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/version\.json$/],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
@@ -73,7 +101,7 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /^\/api\/.*/i,
+            urlPattern: /^\/(?:api|version\.json).*/i,
             handler: 'NetworkOnly',
           },
         ],

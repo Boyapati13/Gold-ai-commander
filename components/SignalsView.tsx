@@ -35,6 +35,7 @@ import EconomicCalendarPanel from './EconomicCalendarPanel';
 import { collectConfirmedAlerts } from '../utils/confirmedAlerts.js';
 import TimesFmPanel from './TimesFmPanel';
 import TimesFmBacktestSection from './TimesFmBacktestSection';
+import FuturesDecisionPanel from './FuturesDecisionPanel';
 import {
   AssetSymbol,
   LiveSignal,
@@ -44,7 +45,7 @@ import {
   SignalVerdict,
 } from '../types';
 
-type SignalsTab = 'DISPATCH' | 'NEWS' | 'TIMESFM' | 'FACTORS';
+type SignalsTab = 'DISPATCH' | 'FUTURES' | 'NEWS' | 'TIMESFM' | 'FACTORS';
 
 interface SignalsViewProps {
   alertLog: SignalAlertEntry[];
@@ -135,6 +136,13 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   const [showMessagePreview, setShowMessagePreview] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<SignalsTab>('DISPATCH');
   const [newsSummary, setNewsSummary] = useState<NewsAlertsSummary | null>(null);
+  const [futuresSummary, setFuturesSummary] = useState<{
+    price: number;
+    verdict: SignalVerdict;
+    score: number;
+    basisUsd: number | null;
+    ntConnected: boolean;
+  } | null>(null);
   const [timesFmSummary, setTimesFmSummary] = useState<{
     bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
     expectedMovePct: number;
@@ -482,6 +490,24 @@ const SignalsView: React.FC<SignalsViewProps> = ({
               }`}
             >
               {formulaResult.dispatchScore}/100
+            </span>
+          )}
+        </button>
+
+        <button
+          role="tab"
+          aria-selected={activeTab === 'FUTURES'}
+          onClick={() => setActiveTab('FUTURES')}
+          className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'FUTURES'
+              ? 'border-gold-400 text-slate-50'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          COMEX &amp; NinjaTrader
+          {futuresSummary && (
+            <span className="ml-2 font-mono text-xs text-gold-300 tabular-nums">
+              ${futuresSummary.price.toFixed(0)} · {futuresSummary.verdict}
             </span>
           )}
         </button>
@@ -887,7 +913,18 @@ const SignalsView: React.FC<SignalsViewProps> = ({
       )}
       </div>
 
-      {/* Tab 2: Live Gold News Alerts (kept mounted so 2m polling & audio chimes stay active) */}
+      {/* Tab 2: Live COMEX Gold Futures & NinjaTrader MCP Stream */}
+      <div className={activeTab === 'FUTURES' ? 'space-y-6' : 'hidden'}>
+        <FuturesDecisionPanel
+          selectedInterval={selectedInterval}
+          onSelectInterval={setSelectedInterval}
+          onSendFuturesToCalculator={onSendSignalToCalculator}
+          onOpenChart={onOpenChart}
+          onSummaryChange={setFuturesSummary}
+        />
+      </div>
+
+      {/* Tab 3: Live Gold News Alerts (kept mounted so 2m polling & audio chimes stay active) */}
       <div className={activeTab === 'NEWS' ? 'space-y-6' : 'hidden'}>
         <LiveNewsAlertsPanel
           soundEnabled={audioSettings.enabled && audioSettings.newsAlertsEnabled}

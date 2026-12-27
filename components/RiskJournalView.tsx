@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Download, Plus, Trash2 } from 'lucide-react';
+import NinjaTraderFuturesPanel from './NinjaTraderFuturesPanel';
 import {
   AssetSymbol,
   CalculatorPrefill,
@@ -466,6 +467,9 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
           </button>
         </section>
       </div>
+
+      {/* NinjaTrader MCP Readiness & COMEX Futures Risk Gate */}
+      <NinjaTraderFuturesPanel defaultStopDistance={calc?.stopDistance ?? 20} />
 
       {/* Expectancy Simulator + Pre-Trade Checklist */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

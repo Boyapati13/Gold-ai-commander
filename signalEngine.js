@@ -464,29 +464,140 @@ function selectStrategy(smc, bb, adx, emaAligned, rsi, verdict) {
   return 'Multi-Timeframe S/R Flip';
 }
 
-export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
-  if (!SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported interval');
-  const cfg = INTERVAL_MAP[interval];
-  const normAsset = 'XAUUSD';
-  const symbol = 'PAXGUSDT';
+function intervalDurationMs(interval) {
+  switch (interval) {
+    case '5m': return 5 * 60_000;
+    case '15m': return 15 * 60_000;
+    case '1h': return 60 * 60_000;
+    case '4h': return 4 * 60 * 60_000;
+    case '1d': return 24 * 60 * 60_000;
+    default: return 15 * 60_000;
+  }
+}
 
-  const [rawCandles, ticker, extra] = await Promise.all([
-    fetchBinanceKlines(symbol, cfg.binance, 220),
-    fetchBinance24h(symbol),
-    fetchGoldMacro(),
-  ]);
+function resampleTo4h(candles) {
+  const buckets = new Map();
+  const fourHoursMs = 4 * 60 * 60_000;
+  for (const c of candles) {
+    const bucketStart = Math.floor(c.time / fourHoursMs) * fourHoursMs;
+    const prev = buckets.get(bucketStart);
+    if (!prev) {
+      buckets.set(bucketStart, {
+        time: bucketStart,
+        closeTime: bucketStart + fourHoursMs - 1,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+      });
+    } else {
+      prev.high = Math.max(prev.high, c.high);
+      prev.low = Math.min(prev.low, c.low);
+      prev.close = c.close;
+      prev.volume += c.volume;
+    }
+  }
+  return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
+}
 
-  // Use only completed bars for indicators and confirmation. A forming candle can repaint.
-  const nowMsForBars = Date.now();
-  const candles = rawCandles.filter(c => c.closeTime < nowMsForBars);
-  if (candles.length < 200) {
-    throw new Error(`Insufficient live candles for ${normAsset} (${cfg.label}).`);
+const YAHOO_BASES = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
+
+export async function fetchYahooFuturesCandles(symbol = 'GC=F', interval = '15m') {
+  const key = `yfut:${symbol}:${interval}`;
+  const hit = getCached(key, CACHE_TTL_MS);
+  if (hit) return hit;
+
+  const yahooIv = interval === '4h' ? '1h' : (INTERVAL_MAP[interval]?.yahoo || '15m');
+  const range =
+    interval === '5m' ? '5d'
+    : interval === '15m' ? '1mo'
+    : interval === '1h' ? '3mo'
+    : interval === '4h' ? '6mo'
+    : '2y';
+
+  let payload = null;
+  let lastError;
+  for (const base of YAHOO_BASES) {
+    try {
+      payload = await fetchJson(
+        `${base}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${yahooIv}&range=${range}`,
+        7000
+      );
+      if (payload?.chart?.result?.[0]) break;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  const result = payload?.chart?.result?.[0];
+  if (!result) throw lastError || new Error(`No chart data returned for ${symbol}`);
+
+  const meta = result.meta || {};
+  const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
+  const quote = result.indicators?.quote?.[0] || {};
+  const stepMs = intervalDurationMs(interval === '4h' ? '1h' : interval);
+  const rawBars = [];
+
+  for (let i = 0; i < timestamps.length; i++) {
+    const tSec = Number(timestamps[i]);
+    const o = Number(quote.open?.[i]);
+    const h = Number(quote.high?.[i]);
+    const l = Number(quote.low?.[i]);
+    const c = Number(quote.close?.[i]);
+    const v = Number(quote.volume?.[i] ?? 0);
+    if (!Number.isFinite(tSec) || ![o, h, l, c].every(Number.isFinite) || c <= 0 || h < l) continue;
+    const tMs = tSec * 1000;
+    rawBars.push({
+      time: tMs,
+      closeTime: tMs + stepMs - 1,
+      open: o,
+      high: h,
+      low: l,
+      close: c,
+      volume: Number.isFinite(v) && v >= 0 ? v : 0,
+    });
   }
 
+  const candles = interval === '4h' ? resampleTo4h(rawBars) : rawBars;
+  const nowMs = Date.now();
+  const completed = candles.filter((c) => c.closeTime < nowMs);
+  const regularPrice = Number(meta.regularMarketPrice ?? completed[completed.length - 1]?.close ?? 0);
+  const prevClose = Number(
+    meta.chartPreviousClose ?? meta.previousClose ?? completed[Math.max(0, completed.length - 2)]?.close ?? regularPrice
+  );
+  const marketTimeSec = typeof meta.regularMarketTime === 'number' ? meta.regularMarketTime : null;
+  const observedAt = marketTimeSec ? new Date(marketTimeSec * 1000).toISOString() : new Date().toISOString();
+
+  // Compute trailing ~24h stats from completed bars when available
+  const lookbackBars = interval === '1d' ? 2 : interval === '4h' ? 6 : interval === '1h' ? 24 : interval === '15m' ? 96 : 288;
+  const recent = completed.slice(-Math.min(lookbackBars, completed.length));
+  const high24h = recent.length ? Math.max(...recent.map((c) => c.high), regularPrice) : regularPrice;
+  const low24h = recent.length ? Math.min(...recent.map((c) => c.low), regularPrice) : regularPrice;
+  const volume24h = recent.reduce((sum, c) => sum + (Number(c.volume) || 0), 0);
+  const refOpen = recent[0]?.open || prevClose || regularPrice;
+  const changePct24h = refOpen > 0 ? ((regularPrice - refOpen) / refOpen) * 100 : 0;
+
+  return setCached(key, {
+    candles: completed,
+    ticker: {
+      symbol: meta.symbol || symbol,
+      exchangeName: meta.exchangeName || 'CMX',
+      marketState: meta.marketState || '',
+      price: regularPrice,
+      observedAt,
+      changePct24h,
+      high24h,
+      low24h,
+      volume24h,
+    },
+  });
+}
+
+// Reusable deterministic quantitative & SMC candle evaluator shared across Spot Proxy, COMEX Futures, and NinjaTrader MCP history.
+export function computeTechnicalConfluence(candles, cfgLabel, flowFactor = null) {
   const closes = candles.map((c) => c.close);
   const lastBar = candles[candles.length - 1];
   const price = lastBar.close;
-  const quotePrice = ticker.price;
   const ema20Arr = calcEMA(closes, 20);
   const ema50Arr = calcEMA(closes, 50);
   const ema200Arr = calcEMA(closes, Math.min(200, closes.length));
@@ -508,11 +619,10 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
   const atr = calcATR(candles, 14);
   const adx = calcADX(candles, 14);
   const bb = calcBollinger(closes, 20, 2);
-  const vwap = calcVWAP(candles, cfg.binance === '1d' ? 30 : 48);
+  const vwap = calcVWAP(candles, cfgLabel === '1D' ? 30 : 48);
   const smc = detectSMC(candles, rsis);
   const regime = adx.adx >= 25 ? 'Trending' : adx.adx <= 18 ? 'Ranging' : 'Transitional';
 
-  // --- Transparent Weighted Scoring Factors (-100 to +100) ---
   const factors = [];
 
   // 1. EMA Trend Stack (weight 24)
@@ -692,159 +802,41 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
     note: smcParts.length ? smcParts.join(' · ') : `Range $${smc.swingLow?.toFixed(2) ?? '—'} – $${smc.swingHigh?.toFixed(2) ?? '—'}`,
   });
 
-  // Market Hours & Macro Freshness Assessment
-  const now = new Date();
-  const nowMs = now.getTime();
-  const hydratedMacro = extra
-    ? {
-        dxy: hydrateMacroSnapshot(extra.dxy, nowMs),
-        us10y: hydrateMacroSnapshot(extra.us10y, nowMs),
-        comex: hydrateMacroSnapshot(extra.comex, nowMs),
-      }
-    : null;
-  const macroItems = hydratedMacro
-    ? [hydratedMacro.comex, hydratedMacro.dxy, hydratedMacro.us10y].filter(Boolean)
-    : [];
-  const { weekend: isWeekendClosed, sessionBreak } = goldSessionStatus(now);
-  const isMacroStale = macroItems.length !== 3 || macroItems.some((m) => m.isStale);
-  const comexTimestamp = Date.parse(hydratedMacro?.comex?.updatedAt || '');
-  const comexStale = !Number.isFinite(comexTimestamp) || nowMs - comexTimestamp > 30 * 60_000 || comexTimestamp > nowMs + 60000;
-  const isSpotOpen = !isWeekendClosed && !sessionBreak && Boolean(hydratedMacro?.comex) && !comexStale;
-
-  const lastMacroTimestamp =
-    hydratedMacro?.comex?.updatedAt ||
-    hydratedMacro?.dxy?.updatedAt ||
-    hydratedMacro?.us10y?.updatedAt ||
-    null;
-  const formattedLastMacro = lastMacroTimestamp
-    ? `${lastMacroTimestamp.slice(0, 16).replace('T', ' ')} UTC`
-    : null;
-
-  const comexPrice = hydratedMacro?.comex?.price ?? null;
-  const proxyGapUsd =
-    comexPrice && comexPrice > 0 ? Number((quotePrice - comexPrice).toFixed(2)) : null;
-  const proxyGapPct =
-    comexPrice && comexPrice > 0 ? Number((((quotePrice - comexPrice) / comexPrice) * 100).toFixed(2)) : null;
-
-  let marketLabel = 'Markets Open';
-  let marketNote = 'PAXG proxy and macro feeds are available. COMEX and spot broker prices are not execution quotes.';
-  if (isWeekendClosed) {
-    marketLabel = 'Spot Gold / COMEX Closed (Weekend)';
-    marketNote =
-      'Real Spot Gold and COMEX futures are closed for the weekend. Signals below are derived solely from thin 24/7 Binance PAXGUSDT proxy candles.';
-  } else if (sessionBreak) {
-    marketLabel = 'Normal COMEX daily trading break';
-    marketNote = 'Confirmed alerts are blocked during the normal futures session break.';
-  } else if (!isSpotOpen) {
-    marketLabel = 'COMEX feed unavailable or stale';
-    marketNote =
-      'No sufficiently recent COMEX snapshot. Market state is unverified; confirmed alerts are blocked.';
-  } else if (isMacroStale) {
-    marketLabel = 'Macro Feed Delayed / Closed';
-    marketNote =
-      'One or more macro benchmarks (DXY / US10Y) are stale and have been excluded from the confluence score.';
-  }
-
-  const marketStatus = {
-    isSpotOpen,
-    isWeekendClosed,
-    isMacroStale,
-    label: marketLabel,
-    note: marketNote,
-    lastMacroTimestamp,
-    proxyGapUsd,
-    proxyGapPct,
-  };
-
-  // 7. Gold Macro Flow Overlay (weight 8)
-  let flowScore = 0;
-  let flowName = 'DXY & US 10Y Overlay';
-  let flowVal = 'N/A';
-  let flowNote = 'Macro flow data temporarily unavailable';
-
-  if (hydratedMacro) {
-    const dxyPct = hydratedMacro.dxy?.changePct ?? 0;
-    const tnxPct = hydratedMacro.us10y?.changePct ?? 0;
-    if (!isSpotOpen || isMacroStale) {
-      flowScore = 0;
-      flowVal = `DXY ${dxyPct >= 0 ? '+' : ''}${dxyPct.toFixed(2)}% (stale)`;
-      flowNote = `Macro closed/stale${formattedLastMacro ? ` (last tick ${formattedLastMacro})` : ''} — excluded from score`;
-    } else {
-      flowVal = `DXY ${dxyPct >= 0 ? '+' : ''}${dxyPct.toFixed(2)}%`;
-      const combinedHeadwind = dxyPct + tnxPct * 0.5;
-      if (combinedHeadwind <= -0.35) {
-        flowScore = 8;
-        flowNote = `Weakening USD & yields tailwind (US10Y ${hydratedMacro.us10y?.price?.toFixed(2) ?? '—'}%)`;
-      } else if (combinedHeadwind >= 0.35) {
-        flowScore = -8;
-        flowNote = `Stronger USD & yields headwind (US10Y ${hydratedMacro.us10y?.price?.toFixed(2) ?? '—'}%)`;
-      } else {
-        flowNote = `Balanced macro backdrop (US10Y ${hydratedMacro.us10y?.price?.toFixed(2) ?? '—'}%)`;
-      }
-    }
-  }
-  factors.push({
-    name: flowName,
-    value: flowVal,
-    bias: flowScore > 0 ? 'Bullish' : flowScore < 0 ? 'Bearish' : 'Neutral',
-    score: flowScore,
-    maxScore: 8,
-    note: flowNote,
-  });
+  if (flowFactor) factors.push(flowFactor);
 
   const rawScore = factors.reduce((sum, f) => sum + f.score, 0);
   const score = Math.max(-100, Math.min(100, Math.round(rawScore)));
   const verdict = classifyVerdict(score);
   const confidence = Math.min(95, Math.max(20, Math.round(Math.abs(score) * 0.9 + 20)));
-
-  // Dynamic ATR-based Entry / Stop Loss / Take Profit Targets
   const direction = verdict.includes('SELL') ? 'SHORT' : 'LONG';
   const stopDist = Math.max(atr * 1.5, price * 0.002);
   const round = (v) => Number(v.toFixed(2));
-
   const stopLoss = round(direction === 'LONG' ? price - stopDist : price + stopDist);
   const tp1 = round(direction === 'LONG' ? price + stopDist * 1.5 : price - stopDist * 1.5);
   const tp2 = round(direction === 'LONG' ? price + stopDist * 2.5 : price - stopDist * 2.5);
   const tp3 = round(direction === 'LONG' ? price + stopDist * 3.5 : price - stopDist * 3.5);
-
   const matchedStrategy = selectStrategy(smc, bb, adx, emaAligned, rsi, verdict);
 
-  // Completed-candle liquidity ratio (excludes currently forming bar)
   const atrPct = price > 0 ? Number(((atr / price) * 100).toFixed(3)) : 0;
   let volumeRatio = 1;
   if (candles.length >= 25) {
     const recentCompleted = candles.slice(-3);
     const baseline = candles.slice(-23, -3);
-    const recentAvg =
-      recentCompleted.reduce((sum, c) => sum + (Number(c.volume) || 0), 0) / recentCompleted.length;
-    const baseAvg =
-      baseline.reduce((sum, c) => sum + (Number(c.volume) || 0), 0) / baseline.length;
+    const recentAvg = recentCompleted.reduce((sum, c) => sum + (Number(c.volume) || 0), 0) / recentCompleted.length;
+    const baseAvg = baseline.reduce((sum, c) => sum + (Number(c.volume) || 0), 0) / baseline.length;
     volumeRatio = baseAvg > 0 ? Number((recentAvg / baseAvg).toFixed(2)) : 1;
   }
 
   return {
-    asset: normAsset,
-    symbolLabel: 'XAU/USD',
-    dataSource: 'Binance PAXGUSDT (24/7 Gold Proxy) + COMEX/Macro',
-    interval: cfg.label,
-    intervalKey: interval,
-    updatedAt: new Date().toISOString(),
-    candleCloseAt: new Date(lastBar.closeTime + 1).toISOString(),
-    candleClose: round(lastBar.close),
-    candleOpen: round(lastBar.open),
-    quoteObservedAt: new Date(ticker.observedAt).toISOString(),
-    quotePrice: round(quotePrice),
-    price: round(quotePrice),
-    changePct24h: Number((ticker?.changePct24h || 0).toFixed(2)),
-    high24h: round(ticker?.high24h || price),
-    low24h: round(ticker?.low24h || price),
-    volume24h: Math.round(ticker?.volume24h || 0),
-    verdict,
-    direction,
+    lastBar,
+    price,
     score,
+    verdict,
     confidence,
+    direction,
     regime,
     matchedStrategy,
+    factors,
     levels: {
       entry: round(price),
       stopLoss,
@@ -879,10 +871,270 @@ export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
       atrPct,
       volumeRatio,
     },
-    macro: hydratedMacro,
-    marketStatus,
-    factors,
   };
+}
+
+function buildMacroAssessment(extra, quotePrice, now = new Date()) {
+  const nowMs = now.getTime();
+  const hydratedMacro = extra
+    ? {
+        dxy: hydrateMacroSnapshot(extra.dxy, nowMs),
+        us10y: hydrateMacroSnapshot(extra.us10y, nowMs),
+        comex: hydrateMacroSnapshot(extra.comex, nowMs),
+      }
+    : null;
+  const macroItems = hydratedMacro
+    ? [hydratedMacro.comex, hydratedMacro.dxy, hydratedMacro.us10y].filter(Boolean)
+    : [];
+  const { weekend: isWeekendClosed, sessionBreak } = goldSessionStatus(now);
+  const isMacroStale = macroItems.length !== 3 || macroItems.some((m) => m.isStale);
+  const comexTimestamp = Date.parse(hydratedMacro?.comex?.updatedAt || '');
+  const comexStale = !Number.isFinite(comexTimestamp) || nowMs - comexTimestamp > 30 * 60_000 || comexTimestamp > nowMs + 60000;
+  const isSpotOpen = !isWeekendClosed && !sessionBreak && Boolean(hydratedMacro?.comex) && !comexStale;
+
+  const lastMacroTimestamp =
+    hydratedMacro?.comex?.updatedAt ||
+    hydratedMacro?.dxy?.updatedAt ||
+    hydratedMacro?.us10y?.updatedAt ||
+    null;
+  const formattedLastMacro = lastMacroTimestamp
+    ? `${lastMacroTimestamp.slice(0, 16).replace('T', ' ')} UTC`
+    : null;
+
+  let flowScore = 0;
+  let flowVal = 'N/A';
+  let flowNote = 'Macro flow data temporarily unavailable';
+  if (hydratedMacro) {
+    const dxyPct = hydratedMacro.dxy?.changePct ?? 0;
+    const tnxPct = hydratedMacro.us10y?.changePct ?? 0;
+    if (!isSpotOpen || isMacroStale) {
+      flowScore = 0;
+      flowVal = `DXY ${dxyPct >= 0 ? '+' : ''}${dxyPct.toFixed(2)}% (stale)`;
+      flowNote = `Macro closed/stale${formattedLastMacro ? ` (last tick ${formattedLastMacro})` : ''} — excluded from score`;
+    } else {
+      flowVal = `DXY ${dxyPct >= 0 ? '+' : ''}${dxyPct.toFixed(2)}%`;
+      const combinedHeadwind = dxyPct + tnxPct * 0.5;
+      if (combinedHeadwind <= -0.35) {
+        flowScore = 8;
+        flowNote = `Weakening USD & yields tailwind (US10Y ${hydratedMacro.us10y?.price?.toFixed(2) ?? '—'}%)`;
+      } else if (combinedHeadwind >= 0.35) {
+        flowScore = -8;
+        flowNote = `Stronger USD & yields headwind (US10Y ${hydratedMacro.us10y?.price?.toFixed(2) ?? '—'}%)`;
+      } else {
+        flowNote = `Balanced macro backdrop (US10Y ${hydratedMacro.us10y?.price?.toFixed(2) ?? '—'}%)`;
+      }
+    }
+  }
+  const flowFactor = {
+    name: 'DXY & US 10Y Overlay',
+    value: flowVal,
+    bias: flowScore > 0 ? 'Bullish' : flowScore < 0 ? 'Bearish' : 'Neutral',
+    score: flowScore,
+    maxScore: 8,
+    note: flowNote,
+  };
+
+  return {
+    hydratedMacro,
+    isWeekendClosed,
+    sessionBreak,
+    isMacroStale,
+    isSpotOpen,
+    lastMacroTimestamp,
+    flowFactor,
+    quotePrice,
+  };
+}
+
+export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
+  if (!SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported interval');
+  const cfg = INTERVAL_MAP[interval];
+  const normAsset = 'XAUUSD';
+  const symbol = 'PAXGUSDT';
+
+  const [rawCandles, ticker, extra] = await Promise.all([
+    fetchBinanceKlines(symbol, cfg.binance, 220),
+    fetchBinance24h(symbol),
+    fetchGoldMacro(),
+  ]);
+
+  const nowMsForBars = Date.now();
+  const candles = rawCandles.filter(c => c.closeTime < nowMsForBars);
+  if (candles.length < 200) {
+    throw new Error(`Insufficient live candles for ${normAsset} (${cfg.label}).`);
+  }
+
+  const macroCtx = buildMacroAssessment(extra, ticker.price, new Date());
+  const round = (v) => Number(v.toFixed(2));
+  const comexPrice = macroCtx.hydratedMacro?.comex?.price ?? null;
+  const proxyGapUsd =
+    comexPrice && comexPrice > 0 ? Number((ticker.price - comexPrice).toFixed(2)) : null;
+  const proxyGapPct =
+    comexPrice && comexPrice > 0 ? Number((((ticker.price - comexPrice) / comexPrice) * 100).toFixed(2)) : null;
+
+  let marketLabel = 'Markets Open';
+  let marketNote = 'PAXG proxy and macro feeds are available. COMEX and spot broker prices are not execution quotes.';
+  if (macroCtx.isWeekendClosed) {
+    marketLabel = 'Spot Gold / COMEX Closed (Weekend)';
+    marketNote =
+      'Real Spot Gold and COMEX futures are closed for the weekend. Signals below are derived solely from thin 24/7 Binance PAXGUSDT proxy candles.';
+  } else if (macroCtx.sessionBreak) {
+    marketLabel = 'Normal COMEX daily trading break';
+    marketNote = 'Confirmed alerts are blocked during the normal futures session break.';
+  } else if (!macroCtx.isSpotOpen) {
+    marketLabel = 'COMEX feed unavailable or stale';
+    marketNote =
+      'No sufficiently recent COMEX snapshot. Market state is unverified; confirmed alerts are blocked.';
+  } else if (macroCtx.isMacroStale) {
+    marketLabel = 'Macro Feed Delayed / Closed';
+    marketNote =
+      'One or more macro benchmarks (DXY / US10Y) are stale and have been excluded from the confluence score.';
+  }
+
+  const marketStatus = {
+    isSpotOpen: macroCtx.isSpotOpen,
+    isWeekendClosed: macroCtx.isWeekendClosed,
+    isMacroStale: macroCtx.isMacroStale,
+    label: marketLabel,
+    note: marketNote,
+    lastMacroTimestamp: macroCtx.lastMacroTimestamp,
+    proxyGapUsd,
+    proxyGapPct,
+  };
+
+  const analysis = computeTechnicalConfluence(candles, cfg.label, macroCtx.flowFactor);
+
+  return {
+    asset: normAsset,
+    symbolLabel: 'XAU/USD',
+    dataSource: 'Binance PAXGUSDT (24/7 Gold Proxy) + COMEX/Macro',
+    interval: cfg.label,
+    intervalKey: interval,
+    updatedAt: new Date().toISOString(),
+    candleCloseAt: new Date(analysis.lastBar.closeTime + 1).toISOString(),
+    candleClose: round(analysis.lastBar.close),
+    candleOpen: round(analysis.lastBar.open),
+    quoteObservedAt: new Date(ticker.observedAt).toISOString(),
+    quotePrice: round(ticker.price),
+    price: round(ticker.price),
+    changePct24h: Number((ticker?.changePct24h || 0).toFixed(2)),
+    high24h: round(ticker?.high24h || analysis.price),
+    low24h: round(ticker?.low24h || analysis.price),
+    volume24h: Math.round(ticker?.volume24h || 0),
+    verdict: analysis.verdict,
+    direction: analysis.direction,
+    score: analysis.score,
+    confidence: analysis.confidence,
+    regime: analysis.regime,
+    matchedStrategy: analysis.matchedStrategy,
+    levels: analysis.levels,
+    indicators: analysis.indicators,
+    macro: macroCtx.hydratedMacro,
+    marketStatus,
+    factors: analysis.factors,
+  };
+}
+
+export async function analyzeGoldFuturesSignal(interval = '15m') {
+  if (!SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported interval');
+  const cfg = INTERVAL_MAP[interval];
+
+  const [futuresData, spotTicker, extra] = await Promise.all([
+    fetchYahooFuturesCandles('GC=F', interval),
+    fetchBinance24h('PAXGUSDT').catch(() => null),
+    fetchGoldMacro(),
+  ]);
+
+  const { candles, ticker } = futuresData;
+  if (candles.length < 60) {
+    throw new Error(`Insufficient live COMEX GC=F candles (${candles.length}) for ${cfg.label}.`);
+  }
+
+  const macroCtx = buildMacroAssessment(extra, ticker.price, new Date());
+  const analysis = computeTechnicalConfluence(candles, cfg.label, macroCtx.flowFactor);
+  const round = (v) => Number(v.toFixed(2));
+  const basisUsd = spotTicker?.price ? round(ticker.price - spotTicker.price) : null;
+  const basisPct = spotTicker?.price ? Number((((ticker.price - spotTicker.price) / spotTicker.price) * 100).toFixed(2)) : null;
+
+  const stopDist = analysis.levels.stopDistance;
+  return {
+    instrument: 'GC=F',
+    symbolLabel: 'COMEX Gold Futures (GC / MGC)',
+    dataSource: 'COMEX GC=F Real Futures OHLCV (Public Exchange Feed)',
+    sourceType: 'COMEX_PUBLIC',
+    exchange: ticker.exchangeName || 'COMEX (CMX)',
+    interval: cfg.label,
+    intervalKey: interval,
+    updatedAt: new Date().toISOString(),
+    candleCloseAt: new Date(analysis.lastBar.closeTime + 1).toISOString(),
+    candleClose: round(analysis.lastBar.close),
+    quoteObservedAt: ticker.observedAt,
+    price: round(ticker.price),
+    spotProxyPrice: spotTicker?.price ? round(spotTicker.price) : null,
+    basisUsd,
+    basisPct,
+    changePct24h: Number((ticker.changePct24h || 0).toFixed(2)),
+    high24h: round(ticker.high24h),
+    low24h: round(ticker.low24h),
+    volume24h: Math.round(ticker.volume24h || 0),
+    barsAnalyzed: candles.length,
+    isMarketOpen: !macroCtx.isWeekendClosed && !macroCtx.sessionBreak,
+    isWeekendClosed: macroCtx.isWeekendClosed,
+    sessionBreak: macroCtx.sessionBreak,
+    verdict: analysis.verdict,
+    direction: analysis.direction,
+    score: analysis.score,
+    confidence: analysis.confidence,
+    regime: analysis.regime,
+    matchedStrategy: analysis.matchedStrategy,
+    levels: analysis.levels,
+    indicators: analysis.indicators,
+    factors: analysis.factors,
+    contractRisk: {
+      mgcStopRiskUsd: round(stopDist * 10),
+      gcStopRiskUsd: round(stopDist * 100),
+      mgcTp2Usd: round(stopDist * 2.5 * 10),
+      gcTp2Usd: round(stopDist * 2.5 * 100),
+    },
+  };
+}
+
+let futuresScanInFlight = null;
+export async function runFuturesScanner() {
+  const cached = getCached('futures_scanner', CACHE_TTL_MS);
+  if (cached) return cached;
+  if (futuresScanInFlight) return futuresScanInFlight;
+  futuresScanInFlight = (async () => {
+    const timeframes = await Promise.all(
+      SUPPORTED_INTERVALS.map(async (iv) => {
+        const sig = await analyzeGoldFuturesSignal(iv);
+        return {
+          signal: sig,
+          intervalKey: iv,
+          interval: sig.interval,
+          price: sig.price,
+          verdict: sig.verdict,
+          score: sig.score,
+          confidence: sig.confidence,
+          regime: sig.regime,
+          rsi: sig.indicators.rsi,
+          adx: sig.indicators.adx,
+          matchedStrategy: sig.matchedStrategy,
+          levels: sig.levels,
+        };
+      })
+    );
+    return setCached('futures_scanner', {
+      updatedAt: new Date().toISOString(),
+      instrument: 'GC=F',
+      timeframes,
+    });
+  })();
+  try {
+    return await futuresScanInFlight;
+  } finally {
+    futuresScanInFlight = null;
+  }
 }
 
 let scanInFlight = null;

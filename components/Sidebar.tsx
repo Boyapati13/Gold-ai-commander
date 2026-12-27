@@ -1,6 +1,7 @@
 import React from 'react';
-import { Activity, BarChart3, Calculator, FlaskConical, X } from 'lucide-react';
+import { Activity, BarChart3, Calculator, FlaskConical, RefreshCw, X } from 'lucide-react';
 import { NavSection } from '../types';
+import { AppUpdaterState } from '../hooks/useAppUpdater';
 import PWAInstallButton from './PWAInstallButton';
 
 interface SidebarProps {
@@ -10,6 +11,7 @@ interface SidebarProps {
   alertCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  updater: AppUpdaterState;
 }
 
 const NAV_ITEMS: Array<{
@@ -31,6 +33,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   alertCount,
   mobileOpen,
   onCloseMobile,
+  updater,
 }) => {
   const handleNav = (id: NavSection) => {
     onSelectSection(id);
@@ -110,11 +113,30 @@ const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        <div className="border-t border-white/[0.08] px-4 py-4 space-y-3">
+        <div className="border-t border-white/[0.08] px-4 py-4 space-y-2.5">
           <div className="flex items-center justify-between px-1 text-xs">
             <span className="text-slate-500">Market</span>
             <span className="font-mono font-semibold text-gold-400">XAU/USD</span>
           </div>
+          <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
+            <span className="font-mono tabular-nums">
+              v{updater.currentBuild.version} · {updater.isNativeApk ? 'APK' : 'OTA'}
+            </span>
+            <button
+              type="button"
+              onClick={updater.checkNow}
+              disabled={updater.checking}
+              className="inline-flex items-center gap-1 font-medium text-gold-400 hover:text-gold-300 disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw className={`h-3 w-3 ${updater.checking ? 'animate-spin' : ''}`} />
+              Check Updates
+            </button>
+          </div>
+          {updater.statusNote && (
+            <div className="px-1 text-[11px] text-slate-500 leading-snug">
+              {updater.statusNote}
+            </div>
+          )}
           <PWAInstallButton variant="sidebar" />
         </div>
       </aside>

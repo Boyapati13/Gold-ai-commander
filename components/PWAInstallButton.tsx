@@ -110,15 +110,23 @@ const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'sidebar'
                 </div>
               )}
 
-              <div className="rounded-lg border border-white/[0.08] bg-[#0b0e12] p-3.5">
-                <div className="mb-1.5 font-semibold text-amber-400">
-                  Need a standalone .apk file?
+              <div className="rounded-lg border border-white/[0.08] bg-[#0b0e12] p-3.5 space-y-2">
+                <div className="font-semibold text-amber-400">
+                  Direct Android APK (with in-app APK updater)
                 </div>
-                <ol className="list-decimal space-y-1 pl-4 text-slate-300">
-                  <li>Publish this app to get its public HTTPS URL.</li>
-                  <li>Go to <strong>pwabuilder.com</strong> and enter your published URL.</li>
-                  <li>Select <strong>Package for Store</strong> → <strong>Android</strong> to download the installable <strong>.apk</strong>.</li>
-                </ol>
+                <p className="text-slate-300">
+                  Download the standalone Android package directly from GitHub Releases, or use <strong>Add to Home screen</strong> above for automatic background Web OTA updates.
+                </p>
+                <a
+                  href="https://github.com/Boyapati13/Gold-ai-commander/releases/latest/download/AurumGoldDesk.apk"
+                  download="AurumGoldDesk.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/40 bg-gold-500/15 px-3 py-1.5 font-semibold text-gold-300 hover:bg-gold-500/25"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download AurumGoldDesk.apk
+                </a>
               </div>
             </div>
 

@@ -417,3 +417,134 @@ export interface EconomicCalendarResponse {
   sources: { source: string; url: string; ok: boolean }[];
   events: EconomicEvent[];
 }
+
+export interface NinjaTraderStatus {
+  provider: string;
+  environment: 'demo' | 'live';
+  endpoint: string;
+  callbackUrl?: string;
+  connected: boolean;
+  oauthImplemented: boolean;
+  oauthConfigured?: boolean;
+  executionEnabled: boolean;
+  status: string;
+}
+
+export interface GoldFuturesSignal {
+  instrument: string;
+  symbolLabel: string;
+  dataSource: string;
+  sourceType: 'COMEX_PUBLIC' | 'NINJATRADER_MCP';
+  exchange: string;
+  interval: string;
+  intervalKey: string;
+  updatedAt: string;
+  candleCloseAt: string;
+  candleClose: number;
+  quoteObservedAt: string;
+  price: number;
+  spotProxyPrice: number | null;
+  basisUsd: number | null;
+  basisPct: number | null;
+  changePct24h: number;
+  high24h: number;
+  low24h: number;
+  volume24h: number;
+  barsAnalyzed: number;
+  isMarketOpen: boolean;
+  isWeekendClosed: boolean;
+  sessionBreak: boolean;
+  verdict: SignalVerdict;
+  direction: TradeDirection;
+  score: number;
+  confidence: number;
+  regime: string;
+  matchedStrategy: string;
+  levels: SignalLevels;
+  indicators: LiveSignal['indicators'];
+  factors: SignalFactor[];
+  contractRisk: {
+    mgcStopRiskUsd: number;
+    gcStopRiskUsd: number;
+    mgcTp2Usd: number;
+    gcTp2Usd: number;
+  };
+}
+
+export interface GoldFuturesScannerCell {
+  signal: GoldFuturesSignal;
+  intervalKey: string;
+  interval: string;
+  price: number;
+  verdict: SignalVerdict;
+  score: number;
+  confidence: number;
+  regime: string;
+  rsi: number;
+  adx: number;
+  matchedStrategy: string;
+  levels: SignalLevels;
+}
+
+export interface GoldFuturesScannerResponse {
+  updatedAt: string;
+  instrument: string;
+  timeframes: GoldFuturesScannerCell[];
+}
+
+export interface NinjaTraderDomLevel {
+  price: number;
+  size: number;
+}
+
+export interface NinjaTraderGoldFeed {
+  connected: boolean;
+  provider?: string;
+  environment?: 'demo' | 'live';
+  endpoint?: string;
+  updatedAt?: string;
+  allowedTools?: string[];
+  contracts?: {
+    gc: string;
+    mgc: string;
+  };
+  snapshots?: {
+    gc: Record<string, unknown> | null;
+    mgc: Record<string, unknown> | null;
+  };
+  dom?: {
+    bids: NinjaTraderDomLevel[];
+    asks: NinjaTraderDomLevel[];
+    totalBidSize: number;
+    totalAskSize: number;
+    bidRatioPct: number;
+    imbalanceLabel: string;
+  } | null;
+  historyBars?: number;
+  analysis?: {
+    price: number;
+    score: number;
+    verdict: SignalVerdict;
+    confidence: number;
+    direction: TradeDirection;
+    regime: string;
+    matchedStrategy: string;
+    factors: SignalFactor[];
+    levels: SignalLevels;
+    indicators: LiveSignal['indicators'];
+  } | null;
+  error?: string;
+}
+
+export interface AppBuildInfo {
+  version: string;
+  versionCode: number;
+  commit: string;
+  builtAt: string;
+  apkUrl: string;
+  manifestUrl: string;
+}
+
+declare global {
+  const __APP_BUILD__: AppBuildInfo;
+}

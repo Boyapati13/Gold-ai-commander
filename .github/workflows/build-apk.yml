@@ -26,38 +26,53 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Cache Android CI signing keystore for in-place APK updates
+        uses: actions/cache@v4
+        with:
+          path: ~/.android
+          key: aurum-android-debug-keystore-v2
+
       - name: Install dependencies
         run: npm install
 
       - name: Validate source and alert rules
         run: npm run lint && npm test
 
-      - name: Build production web bundle
+      - name: Build production web bundle with version metadata
+        env:
+          APP_BUILD_CODE: ${{ github.run_number }}
+          APP_BUILD_VERSION: 1.0.${{ github.run_number }}
         run: npm run build
 
       - name: Install Capacitor & create Android project
         run: |
           npm install --no-save @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
           npx cap add android
+          sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" android/app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
           npx cap sync android
 
-      - name: Build debug APK
+      - name: Build signed APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Prepare direct APK file
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk AurumGoldDesk.apk
+      - name: Prepare APK and update-manifest.json
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk AurumGoldDesk.apk
+          cp dist/version.json update-manifest.json
 
-      - name: Publish direct APK download (GitHub Release)
+      - name: Publish APK & update manifest (GitHub Release)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Aurum Gold Desk (Android APK)
-          body: Direct standalone Android APK download (no login or zip needed).
+          name: Aurum Gold Desk (v1.0.${{ github.run_number }})
+          body: Direct standalone Android APK & OTA update manifest (v1.0.${{ github.run_number }}).
           make_latest: 'true'
-          files: AurumGoldDesk.apk
+          files: |
+            AurumGoldDesk.apk
+            update-manifest.json
 
       - name: Upload downloadable APK
         uses: actions/upload-artifact@v4

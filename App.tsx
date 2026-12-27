@@ -7,6 +7,8 @@ import OverviewView from './components/OverviewView';
 import RiskJournalView from './components/RiskJournalView';
 import PWAInstallButton from './components/PWAInstallButton';
 import OfflineIndicator from './components/OfflineIndicator';
+import AppUpdateBanner from './components/AppUpdateBanner';
+import { useAppUpdater } from './hooks/useAppUpdater';
 import {
   AssetSymbol,
   CalculatorPrefill,
@@ -48,6 +50,7 @@ const App: React.FC = () => {
   );
   const [calculatorPrefill, setCalculatorPrefill] = useState<CalculatorPrefill | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const updater = useAppUpdater();
 
   useEffect(() => {
     try {
@@ -92,6 +95,7 @@ const App: React.FC = () => {
         alertCount={alertLog.length}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        updater={updater}
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -140,6 +144,7 @@ const App: React.FC = () => {
         </header>
 
         <main className="flex-1 overflow-y-auto bg-[#0b0e12]">
+          <AppUpdateBanner updater={updater} />
           <div className={activeSection === 'SIGNALS' ? '' : 'hidden'}>
             <SignalsView
               alertLog={alertLog}
