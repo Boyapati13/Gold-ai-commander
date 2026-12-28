@@ -334,11 +334,11 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
               TimesFM 2.5 COMEX Forecast
             </h2>
             <span className="font-mono text-[11px] text-slate-400">
-              200M Params · Boyapati13/timesfm
+              Research forecast
             </span>
           </div>
           <p className="text-xs text-slate-400">
-            Zero-shot foundation-model quantile forecast (q10 / q50 / q90) executed externally on GitHub Actions or your own FastAPI server—keeps the APK small and fast.
+            Forecast range and median projection. Research only; not a current market price.
           </p>
         </div>
 
@@ -349,7 +349,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.05]"
           >
             <Settings2 className="h-3.5 w-3.5" />
-            Endpoint
+            Settings
           </button>
           <button
             type="button"
@@ -411,30 +411,8 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
               : 'TimesFM 2.5 feed unavailable'}
           </div>
           <p className="text-xs leading-relaxed text-slate-300">
-            {isNotPublished
-              ? 'This app never displays fake model predictions. Push the new workflow to GitHub, then open Actions → "Run TimesFM 2.5 COMEX Forecast" → Run workflow. Once finished, COMEX q10/q50/q90 research forecasts will appear automatically here and inside your Android APK every hour.'
-              : error}
+            No verified forecast is available at the moment. Please refresh later.
           </p>
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <a
-              href="https://github.com/Boyapati13/Gold-ai-commander/actions"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-3.5 py-2 text-xs font-semibold text-[#0b0e12] hover:bg-gold-400"
-            >
-              Open GitHub Actions
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-            <a
-              href="https://github.com/Boyapati13/timesfm"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-white/[0.05]"
-            >
-              View Boyapati13/timesfm
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          </div>
         </div>
       )}
 

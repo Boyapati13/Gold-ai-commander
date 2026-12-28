@@ -152,7 +152,7 @@ const TimesFmBacktestSection: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-slate-400">
-            Tests real <code className="text-slate-300">TimesFM_2p5_200M_torch</code> directional hit rate, q10–q90 calibration, and simulated fee-adjusted returns on past completed COMEX GC=F bars (rolling series; not executable contract returns).
+            Tests model directional hit rate, q10–q90 calibration, and simulated fee-adjusted returns on past completed COMEX GC=F bars (rolling series; not executable contract returns).
           </p>
         </div>
 
@@ -180,20 +180,7 @@ const TimesFmBacktestSection: React.FC = () => {
               ? 'Waiting for first TimesFM 2.5 backtest run'
               : 'TimesFM backtest report unavailable'}
           </div>
-          <p className="text-xs leading-relaxed text-slate-300">
-            {notPublished
-              ? 'No simulated/fake numbers are shown. Push the latest workflow to GitHub, open Actions → "Run TimesFM 2.5 Walk-Forward Backtest" → Run workflow. Once finished (~3–4 min on CPU), real 1H & 4H hit-rate, calibration, and P&L curves appear here automatically.'
-              : error}
-          </p>
-          <a
-            href="https://github.com/Boyapati13/Gold-ai-commander/actions"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-3.5 py-2 text-xs font-semibold text-[#0b0e12] hover:bg-gold-400"
-          >
-            Open GitHub Actions
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+          <p className="text-xs leading-relaxed text-slate-300">No verified backtest report is available. Please refresh later.</p>
         </div>
       )}
 

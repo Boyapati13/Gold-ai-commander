@@ -6,7 +6,7 @@ export const NAV_ITEMS = [
   { id: 'SIGNALS', label: 'Market desk', short: 'Desk', icon: Activity },
   { id: 'OVERVIEW', label: 'Charts', short: 'Charts', icon: BarChart3 },
   { id: 'BACKTEST', label: 'Backtesting', short: 'Test', icon: FlaskConical },
-  { id: 'TV_RESEARCH', label: 'TradingView MCP', short: 'Research', icon: BookOpen },
+  { id: 'TV_RESEARCH', label: 'Market feed', short: 'Feed', icon: BookOpen },
   { id: 'RISK', label: 'Risk & journal', short: 'Risk', icon: Calculator },
 ] as const satisfies readonly { id: NavSection; label: string; short: string; icon: React.ComponentType<{ className?: string }> }[];
 

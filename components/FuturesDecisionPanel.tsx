@@ -68,12 +68,12 @@ function readNum(obj: Record<string, unknown> | null | undefined, keys: string[]
   return null;
 }
 
-function BrokerCandleChart({candles}:{candles:NonNullable<NinjaTraderGoldFeed['candles']>}) {
+export function BrokerCandleChart({candles}:{candles:NonNullable<NinjaTraderGoldFeed['candles']>}) {
   const bars=candles.slice(-80);
   const lo=Math.min(...bars.map(c=>c.low)),hi=Math.max(...bars.map(c=>c.high));
   const span=Math.max(hi-lo,0.1);
   const y=(p:number)=>(hi-p)/span*100;
-  return <div aria-label="Completed NinjaTrader broker candles" className="space-y-1">
+  return <div aria-label="Completed futures candles" className="space-y-1">
     <div className="flex justify-between font-mono text-[10px] text-slate-400"><span>Completed OHLC · {bars.length} bars</span><span>{fmtPrice(hi)} / {fmtPrice(lo)}</span></div>
     <div className="relative h-40 rounded border border-white/[0.06] bg-[#10151b] flex gap-px px-1 py-2 overflow-hidden">
       {bars.map(b=><div key={b.time} title={new Date(b.time).toISOString()+' · O '+b.open+' H '+b.high+' L '+b.low+' C '+b.close} className="relative flex-1 min-w-px">
@@ -310,9 +310,6 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   const handleSendToRisk = () => { if (activeFutures) onSendFuturesToCalculator(); };
 
   const tone = activeFutures ? verdictTone(activeFutures.verdict) : verdictTone('NEUTRAL');
-  const callbackPreview =
-    ntStatus?.callbackUrl ||
-    (typeof window !== 'undefined' ? `${window.location.origin}/auth/ninjatrader/callback` : '');
 
   const gcSnap = ntFeed?.snapshots?.gc ?? null;
   const mgcSnap = ntFeed?.snapshots?.mgc ?? null;
@@ -323,25 +320,27 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* NinjaTrader MCP Connection Bar */}
+      {/* Optional broker connection; market data stays visible when available. */}
       <section className="rounded-xl border border-white/[0.08] bg-[#11161d] p-5 space-y-4">
+        <details className="space-y-4">
+          <summary className="cursor-pointer text-sm font-medium text-slate-300">Broker connection · {ntStatus?.connected ? 'Connected' : 'Not connected'}</summary>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Plug className="h-4 w-4 text-gold-400" />
               <h2 className="font-display text-base font-semibold text-slate-100">
-                NinjaTrader MCP Futures Connection
+                NinjaTrader
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <span>Read-only allowlist (search_contracts · market_snapshot · market_history · dom_snapshot)</span>
+              <span>Read-only market data</span>
               <span aria-hidden="true">·</span>
               <span>
                 {ntStatus?.connected
                   ? `Connected (${ntStatus.environment.toUpperCase()})`
                   : ntStatus?.oauthConfigured
-                    ? 'Ready for OAuth Sign-In'
-                    : 'Hosted Node server required'}
+                    ? 'Ready to connect'
+                    : 'Unavailable'}
               </span>
             </div>
           </div>
@@ -403,15 +402,17 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
 
         {ntError && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-4 py-3 text-xs text-amber-200">
-            {ntError}
+            {ntError ? 'Broker connection could not be completed. Please retry.' : ''}
           </div>
         )}
 
         {!ntStatus?.connected && (
           <div className="border-t border-white/[0.08] pt-3 text-xs text-slate-400 leading-relaxed">
-            {ntStatus?.oauthConfigured ? <>Select Demo and Connect. The app discovers NinjaTrader OAuth automatically. Approve only <strong>Market Data</strong> and <strong>View Contracts</strong> read access; leave Trade, Manage Alerts and Manage Risk Settings off. Callback: <code className="font-mono text-slate-200">{callbackPreview}</code>. Snapshots are polled every 30 seconds; they are not a tick stream.</> : <>Open the hosted Gold AI Commander web application to connect. The standalone Android APK cannot complete server-side OAuth. Public GC=F research remains available.</>}
+            {ntStatus?.oauthConfigured ? <>Connect your account with read-only Market Data and View Contracts access. Trade execution is disabled. Prices refresh every 30 seconds, not tick by tick.</> : <>Broker connection is currently unavailable. Public delayed research remains available.</>}
           </div>
         )}
+
+        </details>
 
         {ntStatus?.connected && ntFeed && !ntFeed.error && (
           <div className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0b0e12] p-4">

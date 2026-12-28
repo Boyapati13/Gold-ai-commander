@@ -5,7 +5,7 @@ import { BrandMark, MobileNavigation, NAV_ITEMS } from './components/WorkspaceNa
 import SignalsView from './components/SignalsView';
 import BacktesterView from './components/BacktesterView';
 import OverviewView from './components/OverviewView';
-import TradingViewResearchView from './components/TradingViewResearchView';
+import MarketFeedView from './components/MarketFeedView';
 import RiskJournalView from './components/RiskJournalView';
 import PWAInstallButton from './components/PWAInstallButton';
 import OfflineIndicator from './components/OfflineIndicator';
@@ -66,7 +66,7 @@ const App: React.FC = () => {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <span className="hidden items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/[0.06] px-3 py-1.5 text-xs font-medium text-amber-200 sm:flex">
+              <span className={`${activeSection === 'TV_RESEARCH' ? 'hidden' : 'hidden sm:flex'} items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/[0.06] px-3 py-1.5 text-xs font-medium text-amber-200`}>
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Delayed research
               </span>
               <button type="button" onClick={updater.swNeedRefresh || updater.webVersionChanged ? updater.applyWebUpdate : updater.checkNow}
@@ -109,7 +109,7 @@ const App: React.FC = () => {
 
           {activeSection === 'BACKTEST' && <BacktesterView />}
 
-          {activeSection === 'TV_RESEARCH' && <TradingViewResearchView />}
+          {activeSection === 'TV_RESEARCH' && <MarketFeedView />}
 
           {activeSection === 'RISK' && (
             <RiskJournalView

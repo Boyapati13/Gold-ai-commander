@@ -163,3 +163,20 @@ fixtures. It does not certify performance or live delivery.
 ## Historical futures strategy research
 
 The Backtester defaults to public Yahoo Finance COMEX `GC=F` historical OHLCV, with an explicit optional `PAXG_PROXY` market. The `market=GC_FUTURES` API never silently falls back to crypto proxy data. The feed requests 60 days for 5/15-minute bars, two years for hourly and UTC-aggregated 4-hour bars, and ten years for daily bars, subject to provider availability. Invalid/empty rows, appended quote snapshots and bars not complete as of the delayed feed timestamp are excluded; irregular historical session bars are retained. Session-short 4-hour buckets are reported. Yahoo is a rolling futures research series, not verified fixed-expiry broker tick/bid/ask data or a roll-adjusted dataset. Backtesting uses simplified fractional risk sizing and closed-trade drawdown, not exchange contract or prop-firm evaluation simulation; stop gaps use the worse next available opening price. For execution research, obtain entitled fixed-expiry GC/MGC data and spreads/commissions from your broker. No live orders are placed.
+
+### Private COMEX data connection (Massive)
+
+The Market feed screen optionally displays exact-expiry COMEX GC one-minute OHLCV bars sourced from Massive's documented futures contracts and aggregate endpoints. This is a private, read-only research display, not a WebSocket/tick stream or a source for the existing strategy, news alerts or backtests. Freshness refers to completed exchange bars and never to the time a request was made.
+
+1. Confirm with Massive and the exchange that your intended use (including any prop firm, automated analysis, mobile/private access or non-display use) is licensed. See https://massive.com/pricing and https://massive.com/docs/rest/futures/contracts.
+2. On your private Node host, securely set environment variables (never commit these values or put the provider API key in an APK):
+   - `MASSIVE_PRIVATE_FEED_ENABLED=true`
+   - `MASSIVE_API_KEY`: your authorized Futures API credential
+   - `MASSIVE_GC_CONTRACT`: exact active GC contract as listed by the contract endpoint (review ahead of expiry; no automatic roll)
+   - `MASSIVE_FEED_MODE=historical`, `delayed` or `realtime` according to the confirmed entitlement (8-hour historical, 10-minute delayed, or real-time source candles respectively).
+   - `MASSIVE_FEED_ACCESS_TOKEN`: generate a high-entropy private passcode, e.g. `openssl rand -hex 32`.
+3. Run `npm run build && npm start`. With licensed feed enabled the default listening address is loopback. For private remote access, terminate TLS at an authenticated/private HTTPS reverse proxy; configure network access, and use `HOST` only if a trusted deployment requires it. Do not expose the unencrypted Node port to the internet. To allow Android WebView cross-origin requests, explicitly configure `MASSIVE_APP_ORIGIN=https://localhost` and confirm your deployed app origin; the default is same-origin only.
+4. Open Market feed → Private feed settings; enter the secure private host address (or leave blank on the same origin), then your private access passcode, not the vendor API key. Data and passcode are kept only in session memory; the server's 30-second memory cache is not a public data endpoint.
+5. Check the contract, last completed candle time, data mode and freshness. A failed, unauthorized, stale or incorrectly configured feed must not be used for a trading decision. No simulated price is substituted. Existing scanner remains delayed research.
+
+No paid account has been provisioned and live vendor connectivity requires your actual entitlements and credentials. Free historical data is suitable for initial connection tests, not live news trading.

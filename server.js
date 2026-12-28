@@ -30,6 +30,7 @@ import {
   renderNinjaTraderCallbackHtml,
   saveNinjaTraderSession,
 } from './research/ninjatrader-oauth.js';
+import { readMassiveConfig, authorizedMassiveFeed, createMassiveFeed } from './research/massive-futures.js';
 import { computeLiveGoldEventReactions } from './research/event-reactions.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -54,6 +55,33 @@ const NT_STATE_COOKIE_OPTS = {
   sameSite: 'lax',
   path: '/auth/ninjatrader/callback',
 };
+
+// Private, read-only exchange data. Never proxy licensed market data without authentication.
+const massiveConfig = readMassiveConfig();
+const massiveFeed = massiveConfig ? createMassiveFeed(massiveConfig) : null;
+const massiveOrigin = process.env.MASSIVE_APP_ORIGIN || '';
+function allowMarketFeedOrigin(req, res, next) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Vary', 'Origin');
+  const origin = req.headers.origin;
+  if (origin && origin !== `${req.protocol}://${req.get('host')}`) {
+    if (!massiveOrigin || origin !== massiveOrigin) return res.sendStatus(403);
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization');
+  }
+  next();
+}
+app.options('/api/market-feed', allowMarketFeedOrigin, (_req, res) => res.sendStatus(204));
+app.get('/api/market-feed', allowMarketFeedOrigin, async (req, res) => {
+  if (!massiveFeed) return res.status(503).json({status:'not-configured'});
+  if (!authorizedMassiveFeed(req.headers.authorization, massiveConfig)) return res.status(401).json({status:'not-authorized'});
+  try {
+    return res.json(await massiveFeed());
+  } catch {
+    return res.status(502).json({status:'unavailable'});
+  }
+});
 
 // Public readiness + active OAuth session status (never expose tokens or secrets).
 app.get('/api/broker/ninjatrader/status', async (req, res) => {
@@ -365,7 +393,7 @@ app.get('*', (req, res) => {
   });
 });
 
-app.listen(port, '0.0.0.0', () => {
+app.listen(port, process.env.HOST || (massiveConfig ? '127.0.0.1' : '0.0.0.0'), () => {
   const stopMonitor = startAlertMonitor();
   if (stopMonitor) console.log('Optional Telegram signal/news monitor enabled');
   console.log(`Aurum Gold Desk server running on port ${port}`);
