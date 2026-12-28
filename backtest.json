@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-28T11:52:57.222954+00:00",
+  "updatedAt": "2026-12-28T12:06:26.942108+00:00",
   "asset": "GC=F",
   "marketSource": "COMEX_PUBLIC",
   "symbolLabel": "COMEX GC=F (delayed rolling futures research)",
@@ -601,7 +601,7 @@
           "entryPrice": 3551.9,
           "predQ50": 3544.68,
           "predQ10": 3405.29,
-          "predQ90": 3667.16,
+          "predQ90": 3667.15,
           "actualExit": 3619.4,
           "predMovePct": -0.203,
           "actualMovePct": 1.9,
