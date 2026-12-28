@@ -1,6 +1,6 @@
 export type AssetSymbol = 'XAUUSD' | 'GC=F';
 
-export type NavSection = 'SIGNALS' | 'OVERVIEW' | 'BACKTEST' | 'RISK';
+export type NavSection = 'SIGNALS' | 'OVERVIEW' | 'BACKTEST' | 'TV_RESEARCH' | 'RISK';
 
 export type ChartSymbolId =
   | 'COMEX:GC1!'

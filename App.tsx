@@ -4,6 +4,7 @@ import Sidebar from './components/Sidebar';
 import SignalsView from './components/SignalsView';
 import BacktesterView from './components/BacktesterView';
 import OverviewView from './components/OverviewView';
+import TradingViewResearchView from './components/TradingViewResearchView';
 import RiskJournalView from './components/RiskJournalView';
 import PWAInstallButton from './components/PWAInstallButton';
 import OfflineIndicator from './components/OfflineIndicator';
@@ -20,6 +21,7 @@ const SECTION_TITLES: Record<NavSection, string> = {
   SIGNALS: 'Futures Research',
   OVERVIEW: 'Chart',
   BACKTEST: 'Backtester',
+  TV_RESEARCH: 'TradingView MCP',
   RISK: 'Risk & Journal',
 };
 
@@ -135,6 +137,8 @@ const App: React.FC = () => {
           {activeSection === 'OVERVIEW' && <OverviewView />}
 
           {activeSection === 'BACKTEST' && <BacktesterView />}
+
+          {activeSection === 'TV_RESEARCH' && <TradingViewResearchView />}
 
           {activeSection === 'RISK' && (
             <RiskJournalView

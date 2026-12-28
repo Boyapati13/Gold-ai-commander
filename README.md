@@ -51,6 +51,34 @@ verified real-time trade-alert dispatch has not been enabled.
 
 Official documentation: https://docs.ninjatrader.com/mcp/connect
 
+### TradingView MCP — personal, on-demand research only
+
+Open **TradingView MCP** in the sidebar. The research desk prepares a prompt for
+GC, MGC or spot-gold comparison, with a choice of chart review, high-impact USD
+calendar in Malta time, Pine compilation, or historical Pine backtest. The
+prompt and official setup/configuration can be copied to your personally
+connected AI client. None of the market data or authentication is imported into
+Gold AI Commander. This feature does not connect TradingView to the signal engine,
+create alerts, write to your account, poll endpoints, or place trades.
+
+1. In a personally used MCP-compatible AI client, add the official Streamable
+   HTTP server `https://mcp.tradingview.com/mcp` and authorize your TradingView
+   account (a supported paid TradingView plan is needed; no Firebase upgrade).
+2. In Codex, the page provides a sample `config.toml` server entry with a
+   read-only tool allowlist. Add it to your personal configuration, then run
+   `codex mcp login tradingview`. Do not commit credentials or tokens. Restrict
+   other clients to read-only research tools and disable model training on chats
+   that access TradingView data.
+3. Copy an individual research prompt into that client, review the data delay
+   notice and exact symbol, and verify any report. A continuous front-month
+   symbol is not an executable fixed-expiry futures quote.
+
+See the [official MCP documentation](https://www.tradingview.com/mcp/docs/) and
+[TradingView terms](https://www.tradingview.com/policies/). MCP quota, exchange
+entitlement, permitted personal-use restrictions and data delay apply. Raw
+market-data export, automated signal decisions and continuous feeds are not
+supported. Use an independently licensed data provider for those features.
+
 ### Alerts
 
 - All timeframe alerts use the same seven-gate rules and completed candles.

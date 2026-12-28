@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Activity,
   BarChart3,
+  BookOpen,
   Calculator,
   Cloud,
   CloudOff,
@@ -36,6 +37,7 @@ const NAV_ITEMS: Array<{
   { id: 'SIGNALS', label: 'Futures Research', description: 'Formula, news & levels', icon: Activity },
   { id: 'OVERVIEW', label: 'Chart', description: 'Gold, DXY & US10Y', icon: BarChart3 },
   { id: 'BACKTEST', label: 'Backtester', description: 'Historical strategy research', icon: FlaskConical },
+  { id: 'TV_RESEARCH', label: 'TradingView MCP', description: 'Personal research setup', icon: BookOpen },
   { id: 'RISK', label: 'Risk & Journal', description: 'Spot sizer & trade log', icon: Calculator },
 ];
 
