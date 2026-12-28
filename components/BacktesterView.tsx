@@ -143,7 +143,7 @@ const BacktesterView: React.FC = () => {
   const winner = data?.results[0] || null;
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-6 p-6 lg:p-8">
+    <div className="mx-auto w-full max-w-[1440px] space-y-4 p-3 sm:space-y-6 sm:p-6 lg:p-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-100">

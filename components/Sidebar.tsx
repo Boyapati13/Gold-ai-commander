@@ -1,12 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
-  Activity,
-  BarChart3,
-  BookOpen,
-  Calculator,
   Cloud,
   CloudOff,
-  FlaskConical,
   LogIn,
   LogOut,
   RefreshCw,
@@ -16,6 +11,7 @@ import { NavSection } from '../types';
 import { AppUpdaterState } from '../hooks/useAppUpdater';
 import { CloudSyncState } from '../hooks/useCloudSync';
 import PWAInstallButton from './PWAInstallButton';
+import { BrandMark, NAV_ITEMS } from './WorkspaceNavigation';
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -28,19 +24,6 @@ interface SidebarProps {
   cloudSync: CloudSyncState;
 }
 
-const NAV_ITEMS: Array<{
-  id: NavSection;
-  label: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: 'SIGNALS', label: 'Futures Research', description: 'Formula, news & levels', icon: Activity },
-  { id: 'OVERVIEW', label: 'Chart', description: 'Gold, DXY & US10Y', icon: BarChart3 },
-  { id: 'BACKTEST', label: 'Backtester', description: 'Historical strategy research', icon: FlaskConical },
-  { id: 'TV_RESEARCH', label: 'TradingView MCP', description: 'Personal research setup', icon: BookOpen },
-  { id: 'RISK', label: 'Risk & Journal', description: 'Spot sizer & trade log', icon: Calculator },
-];
-
 const Sidebar: React.FC<SidebarProps> = ({
   activeSection,
   onSelectSection,
@@ -51,6 +34,15 @@ const Sidebar: React.FC<SidebarProps> = ({
   updater,
   cloudSync,
 }) => {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    closeRef.current?.focus();
+    const handler = (event: KeyboardEvent) => { if (event.key === 'Escape') onCloseMobile(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [mobileOpen, onCloseMobile]);
+
   const handleNav = (id: NavSection) => {
     onSelectSection(id);
     onCloseMobile();
@@ -67,18 +59,20 @@ const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-60 shrink-0 flex-col border-r border-white/[0.08] bg-[#0d1117] transition-transform duration-200 lg:static lg:translate-x-0 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`desktop-sidebar fixed inset-y-0 left-0 z-50 flex w-[260px] max-w-[88vw] shrink-0 flex-col overflow-y-auto border-r border-white/[0.08] bg-[#0f141b] transition-transform duration-200 lg:static lg:visible lg:translate-x-0 ${
+          mobileOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
         }`}
       >
-        <div className="flex h-16 items-center justify-between border-b border-white/[0.08] px-5">
+        <div className="flex h-20 shrink-0 items-center justify-between border-b border-white/[0.08] px-4">
           <button
             onClick={() => handleNav('SIGNALS')}
-            className="font-display text-base font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 rounded"
+            className="flex items-center gap-2.5 text-left rounded"
           >
-            Aurum Gold Desk
+            <BrandMark />
+            <span><span className="block font-display text-sm font-bold tracking-tight text-slate-100">Aurum Gold Desk</span><span className="block text-[11px] text-slate-400">Gold futures workspace</span></span>
           </button>
           <button
+            ref={closeRef}
             onClick={onCloseMobile}
             aria-label="Close navigation"
             className="rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-slate-100 lg:hidden"
@@ -87,7 +81,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Main navigation">
+        <nav className="flex-1 space-y-1 px-3 py-4" aria-label="Main navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
@@ -102,9 +96,10 @@ const Sidebar: React.FC<SidebarProps> = ({
               <button
                 key={item.id}
                 onClick={() => handleNav(item.id)}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 ${
+                aria-current={isActive ? "page" : undefined}
+                className={`nav-item flex min-h-12 w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500 ${
                   isActive
-                    ? 'bg-white/[0.08] text-slate-50'
+                    ? 'text-slate-50'
                     : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
                 }`}
               >
@@ -122,7 +117,6 @@ const Sidebar: React.FC<SidebarProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="truncate text-xs text-slate-500">{item.description}</div>
                 </div>
               </button>
             );

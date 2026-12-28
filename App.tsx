@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Activity, Calculator, Menu, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Calculator, Menu, RefreshCw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
+import { BrandMark, MobileNavigation, NAV_ITEMS } from './components/WorkspaceNavigation';
 import SignalsView from './components/SignalsView';
 import BacktesterView from './components/BacktesterView';
 import OverviewView from './components/OverviewView';
@@ -17,14 +18,6 @@ import {
   NavSection,
 } from './types';
 
-const SECTION_TITLES: Record<NavSection, string> = {
-  SIGNALS: 'Futures Research',
-  OVERVIEW: 'Chart',
-  BACKTEST: 'Backtester',
-  TV_RESEARCH: 'TradingView MCP',
-  RISK: 'Risk & Journal',
-};
-
 const App: React.FC = () => {
   const [activeSection, setActiveSection] = useState<NavSection>('SIGNALS');
   const [activeAsset] = useState<AssetSymbol>('XAUUSD');
@@ -35,99 +28,77 @@ const App: React.FC = () => {
 
   const openTradeCount = cloud.trades.filter((t) => t.status === 'OPEN').length;
 
+  const mainRef = useRef<HTMLElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const selectSection = (section: NavSection) => {
+    setActiveSection(section);
+    setMobileMenuOpen(false);
+  };
+  useEffect(() => { mainRef.current?.scrollTo({ top: 0 }); }, [activeSection]);
+  const closeMenu = useCallback(() => {
+    setMobileMenuOpen(false);
+    menuButtonRef.current?.focus();
+  }, []);
+  const page = NAV_ITEMS.find(item => item.id === activeSection)!;
+  const hasUpdate = updater.swNeedRefresh || updater.webVersionChanged || updater.apkUpdateAvailable;
+
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#0b0e12] text-slate-100">
+    <div className="app-shell flex w-full overflow-hidden bg-canvas text-slate-100">
       <Sidebar
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={selectSection}
         openTradeCount={openTradeCount}
         alertCount={cloud.alertLog.length}
         mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        onCloseMobile={closeMenu}
         updater={updater}
         cloudSync={cloud}
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] bg-[#0d1117] px-5 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation"
-              className="rounded-lg p-2 text-slate-400 hover:bg-white/[0.06] hover:text-slate-100 lg:hidden"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <div className="flex min-w-0 items-center gap-2 text-sm">
-              <span className="font-semibold text-slate-100 truncate">
-                {SECTION_TITLES[activeSection]}
-              </span>
-              <span aria-hidden="true" className="hidden text-slate-600 sm:inline">
-                /
-              </span>
-              <span className="hidden font-mono text-xs font-medium text-gold-400 sm:inline whitespace-nowrap">
-                COMEX GC=F
-              </span>
+        <header className="app-header shrink-0 border-b border-white/[0.08] bg-[#0f141a]">
+          <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="lg:hidden"><BrandMark /></div>
+              <div className="min-w-0">
+                <div className="truncate text-[11px] font-medium text-slate-400 lg:hidden">Aurum Gold Desk</div>
+                <div className="truncate font-display text-base font-bold tracking-tight sm:text-lg">{page.label}</div>
+              </div>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={
-                updater.swNeedRefresh || updater.webVersionChanged
-                  ? updater.applyWebUpdate
-                  : updater.checkNow
-              }
-              disabled={updater.checking}
-              aria-label="Check for app updates"
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                updater.swNeedRefresh || updater.webVersionChanged || updater.apkUpdateAvailable
-                  ? 'border-gold-500/45 bg-gold-500/15 text-gold-300 hover:bg-gold-500/25'
-                  : 'border-white/[0.12] bg-white/[0.04] text-slate-200 hover:border-gold-500/40 hover:text-gold-300'
-              }`}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${updater.checking ? 'animate-spin' : ''}`} />
-              <span className="sm:hidden">
-                {updater.swNeedRefresh || updater.webVersionChanged || updater.apkUpdateAvailable
-                  ? 'Update Ready'
-                  : 'Update'}
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/[0.06] px-3 py-1.5 text-xs font-medium text-amber-200 sm:flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Delayed research
               </span>
-              <span className="hidden sm:inline">
-                {updater.swNeedRefresh || updater.webVersionChanged || updater.apkUpdateAvailable
-                  ? 'Update Ready'
-                  : 'Check Updates'}
-              </span>
-            </button>
-            <PWAInstallButton variant="header" />
-            {activeSection === 'SIGNALS' ? (
-              <button
-                onClick={() => setActiveSection('RISK')}
-                className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-3 sm:px-4 py-2 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap shrink-0"
-              >
-                <Calculator className="h-3.5 w-3.5" />
-                Risk Calculator
+              <button type="button" onClick={updater.swNeedRefresh || updater.webVersionChanged ? updater.applyWebUpdate : updater.checkNow}
+                disabled={updater.checking} aria-label={hasUpdate ? 'App update ready' : 'Check for app updates'}
+                title={hasUpdate ? 'Update ready' : 'Check for updates'}
+                className={`relative flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold disabled:opacity-50 ${hasUpdate ? 'border-gold-500/45 bg-gold-500/15 text-gold-300' : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'}`}>
+                <RefreshCw className={`h-4 w-4 ${updater.checking ? 'animate-spin' : ''}`} />
+                <span className="hidden xl:inline">{hasUpdate ? 'Update ready' : 'Updates'}</span>
+                {hasUpdate && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-gold-400" />}
               </button>
-            ) : (
-              <button
-                onClick={() => setActiveSection('SIGNALS')}
-                className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-3 sm:px-4 py-2 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap shrink-0"
-              >
-                <Activity className="h-3.5 w-3.5" />
-                Live Signals
+              <div className="hidden lg:block"><PWAInstallButton variant="header" /></div>
+              {activeSection === 'SIGNALS' && (
+                <button onClick={() => selectSection('RISK')} className="hidden h-10 items-center gap-2 rounded-lg bg-gold-500 px-4 text-xs font-bold text-canvas hover:bg-gold-400 lg:flex">
+                  <Calculator className="h-4 w-4" /> Risk calculator
+                </button>
+              )}
+              <button ref={menuButtonRef} onClick={() => setMobileMenuOpen(true)} aria-label="Open account and settings menu" aria-expanded={mobileMenuOpen}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-slate-300 lg:hidden">
+                <Menu className="h-5 w-5" />
               </button>
-            )}
+            </div>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto bg-[#0b0e12]">
+        <main ref={mainRef} className="app-content min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas">
           <AppUpdateBanner updater={updater} />
           <div className={activeSection === 'SIGNALS' ? '' : 'hidden'}>
             <SignalsView
               alertLog={cloud.alertLog}
               onRecordAlert={cloud.recordAlert}
               onClearAlertLog={cloud.clearAlertLog}
-              onOpenChart={() => setActiveSection('OVERVIEW')}
+              onOpenChart={() => selectSection('OVERVIEW')}
               settings={cloud.settings}
               onUpdateSettings={cloud.updateSettings}
               onAddTrade={cloud.addTrade}
@@ -154,6 +125,7 @@ const App: React.FC = () => {
             />
           )}
         </main>
+        <MobileNavigation activeSection={activeSection} onSelect={selectSection} />
       </div>
       <OfflineIndicator />
     </div>

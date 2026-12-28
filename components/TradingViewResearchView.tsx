@@ -46,7 +46,7 @@ const TradingViewResearchView: React.FC = () => {
   const [task, setTask] = useState('chart');
   const prompt = buildTradingViewResearchPrompt({ task, symbol, timeframe });
 
-  return <section className="mx-auto max-w-6xl space-y-5 p-5 lg:p-6" aria-label="TradingView personal research">
+  return <section className="mx-auto max-w-6xl space-y-5 p-3 sm:p-6 lg:p-8" aria-label="TradingView personal research">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <p className="flex items-center gap-2 text-xs font-medium text-gold-400"><BookOpen className="h-4 w-4"/> Personal research</p>

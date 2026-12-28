@@ -4,6 +4,16 @@ A manual gold trading decision-support application: market monitoring, rule-base
 setup confirmation, independent TimesFM forecasts, economic news and alerts,
 risk calculations, backtesting and a journal. It does **not** place broker orders.
 
+## Workspace interface
+
+The market desk presents the delayed COMEX price, closed-candle timestamp in
+Malta time, formula readiness, macro context and timeframe alignment. Use the
+workspace tabs to reach the pre-trade desk, futures connections, news calendar
+and alerts, forecasting and factor logs. Mobile has five bottom navigation
+targets, with account sync and update options in the top-right menu. Styling is
+bundled locally during the production build; external market data and TradingView
+charts still require connectivity.
+
 ## Run locally or on a continuously available server
 
 ```sh
@@ -26,7 +36,7 @@ HTTPS origin (e.g. `https://your-host.example`); for local testing the default i
 callback is `/auth/ninjatrader/callback` on that origin. The standalone APK
 cannot host the server-side OAuth session; use the hosted web app.
 
-Open Futures → NinjaTrader MCP → Demo → Connect. OAuth discovery and dynamic
+Open Market desk → Futures & feed → NinjaTrader MCP → Demo → Connect. OAuth discovery and dynamic
 client registration use the official MCP SDK; no manually registered client
 ID or secret is required. In NinjaTrader's browser consent, enable **Market Data**
 and **View Contracts** read access, leaving trading, alert management and risk
@@ -53,7 +63,7 @@ Official documentation: https://docs.ninjatrader.com/mcp/connect
 
 ### TradingView MCP — personal, on-demand research only
 
-Open **TradingView MCP** in the sidebar. The research desk prepares a prompt for
+Open **TradingView MCP** in the sidebar (Research on mobile). The research desk prepares a prompt for
 GC, MGC or spot-gold comparison, with a choice of chart review, high-impact USD
 calendar in Malta time, Pine compilation, or historical Pine backtest. The
 prompt and official setup/configuration can be copied to your personally

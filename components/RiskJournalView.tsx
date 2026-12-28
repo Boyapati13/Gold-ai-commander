@@ -265,7 +265,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-8 p-6 lg:p-8">
+    <div className="mx-auto w-full max-w-[1440px] space-y-5 p-3 sm:space-y-8 sm:p-6 lg:p-8">
       <div className="border-b border-white/[0.08] pb-6">
         <h1 className="font-display text-2xl font-bold tracking-tight text-slate-100">
           Risk Calculator &amp; Trade Journal
@@ -760,3 +760,4 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
 };
 
 export default RiskJournalView;
+

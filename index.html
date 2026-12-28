@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0e12" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,78 +14,13 @@
     <meta property="og:title" content="Aurum Gold Desk — COMEX GC=F Research Desk" />
     <meta property="og:description" content="COMEX Gold Futures research desk with delayed futures analysis, 7-gate formula, live RSS news alerts, backtester, TradingView charts, and risk journal." />
     <title>Aurum Gold Desk — COMEX GC=F Research Desk</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      tailwind.config = {
-        darkMode: 'class',
-        theme: {
-          extend: {
-            fontFamily: {
-              display: ['Manrope', 'sans-serif'],
-              sans: ['"DM Sans"', 'sans-serif'],
-              mono: ['"IBM Plex Mono"', 'monospace'],
-            },
-            colors: {
-              canvas: '#0b0e12',
-              surface: '#11161d',
-              elevated: '#161c25',
-              line: 'rgba(255, 255, 255, 0.08)',
-              gold: {
-                400: '#e5be5c',
-                500: '#d4a843',
-                600: '#b3892c',
-              },
-            },
-          },
-        },
-      };
-    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <style>
-      :root {
-        color-scheme: dark;
-      }
-      html, body, #root {
-        height: 100%;
-        background-color: #0b0e12;
-        color: #f1f5f9;
-        font-family: 'DM Sans', sans-serif;
-        -webkit-font-smoothing: antialiased;
-        -moz-osx-font-smoothing: grayscale;
-      }
-      h1, h2, h3, h4, .font-display {
-        font-family: 'Manrope', sans-serif;
-      }
-      .font-mono, .tabular-nums {
-        font-variant-numeric: tabular-nums;
-      }
-      ::-webkit-scrollbar {
-        width: 8px;
-        height: 8px;
-      }
-      ::-webkit-scrollbar-track {
-        background: #0b0e12;
-      }
-      ::-webkit-scrollbar-thumb {
-        background: #232b37;
-        border-radius: 4px;
-      }
-      ::-webkit-scrollbar-thumb:hover {
-        background: #334155;
-      }
-      @media (prefers-reduced-motion: reduce) {
-        *, *::before, *::after {
-          animation-duration: 0.01ms !important;
-          animation-iteration-count: 1 !important;
-          transition-duration: 0.01ms !important;
-        }
-      }
-    </style>
+
   </head>
   <body>
     <div id="root"></div>
