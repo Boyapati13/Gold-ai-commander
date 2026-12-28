@@ -37,3 +37,19 @@ test('Codex setup uses the official endpoint and a read-only research allowlist'
   assert.ok(RESEARCH_TOOLS.every((tool) => !/^(?:create|update|delete|place|cancel|modify|close|submit)_/.test(tool)));
   assert.ok(!CODEX_SETUP.includes('token'));
 });
+
+test('connection diagnostic makes a bounded read-only check and never asserts a live feed', () => {
+  for (const { id: symbol } of RESEARCH_SYMBOLS) {
+    for (const timeframe of RESEARCH_TIMEFRAMES) {
+      const prompt = buildTradingViewResearchPrompt({ task: 'connection', symbol, timeframe });
+      const args = JSON.parse(prompt.match(/JSON arguments (\{[^}]+\})/)[1]);
+      assert.deepEqual(args, { symbol, interval: timeframe, count: 3, format: 'rows' });
+      assert.match(prompt, /exactly one on-demand, read-only get_ohlcv call/);
+      assert.match(prompt, /UTC and Europe\/Malta/);
+      assert.match(prompt, /Do not label data real-time without an explicit provider notice/);
+      assert.match(prompt, /Do not copy MCP results into Gold AI Commander/);
+      assert.match(prompt, /authentication fails, report that failure explicitly/);
+      assert.match(prompt, /not substitute a web search, an estimated quote, or invented data/);
+    }
+  }
+});

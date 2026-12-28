@@ -64,7 +64,7 @@ Official documentation: https://docs.ninjatrader.com/mcp/connect
 ### TradingView MCP — personal, on-demand research only
 
 Open **TradingView MCP** in the sidebar (Research on mobile). The research desk prepares a prompt for
-GC, MGC or spot-gold comparison, with a choice of chart review, high-impact USD
+GC, MGC or spot-gold comparison, with a one-call connection diagnostic, chart review, high-impact USD
 calendar in Malta time, Pine compilation, or historical Pine backtest. The
 prompt and official setup/configuration can be copied to your personally
 connected AI client. None of the market data or authentication is imported into
@@ -79,8 +79,13 @@ create alerts, write to your account, poll endpoints, or place trades.
    `codex mcp login tradingview`. Do not commit credentials or tokens. Restrict
    other clients to read-only research tools and disable model training on chats
    that access TradingView data.
-3. Copy an individual research prompt into that client, review the data delay
-   notice and exact symbol, and verify any report. A continuous front-month
+3. Select **Verify connection** and copy the diagnostic into your authenticated
+   personal AI client. It requests one small read-only OHLCV response, verifies
+   the actual returned exchange-qualified symbol, candle-open timestamp and
+   provider data-mode notice. Authentication and returned data are not shared
+   with the APK. If the provider notice is missing or the tool fails, the
+   connection/feed mode is unverified. Then use an individual research prompt.
+   A continuous front-month
    symbol is not an executable fixed-expiry futures quote.
 
 See the [official MCP documentation](https://www.tradingview.com/mcp/docs/) and
