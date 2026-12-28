@@ -277,6 +277,27 @@ const SignalsView: React.FC<SignalsViewProps> = ({
     setSelectedInterval(intervalKey);
   };
 
+  const handleTestAlert = async () => {
+    await unlockAudioContext();
+    await playCustomAlertSound('BUY', audioSettings);
+    onRecordAlert({
+      id: `test_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      asset: 'XAUUSD',
+      interval: selectedInterval,
+      verdict: 'STRONG BUY',
+      score: 85,
+      price: liveSignal?.price || 3650,
+      strategy: 'Test Signal Alert Trigger',
+      stopLoss: (liveSignal?.price || 3650) - 20,
+      tp2: (liveSignal?.price || 3650) + 50,
+      confirmed: true,
+      dispatchScore: 85,
+    });
+    setLastTriggeredNotice('Test Alert triggered successfully! Audio chime played & added to log.');
+    window.setTimeout(() => setLastTriggeredNotice(null), 5000);
+  };
+
   const activeTone = liveSignal ? verdictTone(liveSignal.verdict) : verdictTone('NEUTRAL');
 
   return (
@@ -343,6 +364,15 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           </button>
 
           <button
+            onClick={handleTestAlert}
+            title="Test alert audio chime and record test log entry"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-xs font-medium text-gold-300 transition-colors hover:bg-gold-500/20 whitespace-nowrap shrink-0"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            Test Alert
+          </button>
+
+          <button
             onClick={() => refreshAll(activeAsset, selectedInterval, false)}
             disabled={isRefreshing || isLoading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#161c25] px-3.5 py-2 text-xs font-medium text-slate-100 transition-colors hover:bg-[#1e2632] disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -352,6 +382,56 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Prominent Primary Buy/Sell Recommendation Banner */}
+      {liveSignal && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border p-5 ${
+            liveSignal.verdict.includes('BUY')
+              ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-100 shadow-lg shadow-emerald-950/30'
+              : liveSignal.verdict.includes('SELL')
+                ? 'border-red-500/50 bg-red-500/15 text-red-100 shadow-lg shadow-red-950/30'
+                : 'border-white/[0.12] bg-[#11161d] text-slate-100'
+          }`}
+        >
+          <div className="flex items-center gap-4">
+            <div
+              className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl font-display text-lg font-extrabold tracking-wider ${
+                liveSignal.verdict.includes('BUY')
+                  ? 'bg-emerald-500 text-[#0b0e12]'
+                  : liveSignal.verdict.includes('SELL')
+                    ? 'bg-red-500 text-[#0b0e12]'
+                    : 'bg-white/[0.1] text-slate-300'
+              }`}
+            >
+              {liveSignal.verdict.includes('BUY') ? 'BUY' : liveSignal.verdict.includes('SELL') ? 'SELL' : 'HOLD'}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-display text-lg font-bold tracking-tight">
+                  {liveSignal.verdict} ({liveSignal.interval})
+                </span>
+                <span className="rounded bg-black/30 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-gold-300">
+                  Score {liveSignal.score > 0 ? '+' : ''}{liveSignal.score}/100
+                </span>
+              </div>
+              <div className="mt-0.5 text-xs text-slate-300">
+                Strategy: <strong className="text-slate-100">{liveSignal.matchedStrategy}</strong> · Entry ${liveSignal.levels.entry.toLocaleString()} · SL ${liveSignal.levels.stopLoss.toLocaleString()} · TP2 ${liveSignal.levels.tp2.toLocaleString()}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => setActiveTab('PRE_TRADE')}
+              className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap shadow"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Open Pre-Trade Desk
+            </button>
+          </div>
+        </div>
+      )}
 
       <EconomicCalendarPanel compact soundEnabled={audioSettings.enabled && audioSettings.newsAlertsEnabled} />
 

@@ -18,7 +18,7 @@ export interface AlertSoundSettings {
 export const ALERT_SOUND_STORAGE_KEY = 'aurum_gold_audio_settings_v1';
 
 export const DEFAULT_ALERT_SOUND_SETTINGS: AlertSoundSettings = {
-  enabled: false,
+  enabled: true,
   volume: 0.75,
   buyPreset: 'chime',
   sellPreset: 'bell',
@@ -27,7 +27,7 @@ export const DEFAULT_ALERT_SOUND_SETTINGS: AlertSoundSettings = {
   buyPitchHz: 659, // E5
   sellPitchHz: 392, // G4
   highConvictionOnly: true,
-  minDispatchScore: 70,
+  minDispatchScore: 60,
   newsAlertsEnabled: true,
 };
 

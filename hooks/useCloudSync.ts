@@ -33,7 +33,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalAccountSettings = {
   totalReserveUsd: 150,
   alertsEnabled: true,
   newsAlertsEnabled: true,
-  minDispatchScore: 70,
+  minDispatchScore: 60,
   soundPreset: 'aurum-chime',
   propFirmMode: true,
 };
