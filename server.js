@@ -18,11 +18,12 @@ import {
   NT_SESSION_COOKIE,
   NT_STATE_COOKIE,
   consumeNinjaTraderOAuthState,
-  createNinjaTraderOAuthState,
+  beginNinjaTraderOAuth,
+  finishNinjaTraderOAuth,
+  verifyNinjaTraderConnection,
   deleteNinjaTraderSession,
   fetchNinjaTraderGoldFeed,
   getNinjaTraderConfig,
-  getNinjaTraderSession,
   getRedirectUri,
   isAllowedRequestOrigin,
   refreshNinjaTraderSessionIfNeeded,
@@ -42,31 +43,27 @@ const port = process.env.PORT || 3000;
 
 const NT_SESSION_COOKIE_OPTS = {
   httpOnly: true,
-  secure: true,
-  sameSite: 'none',
+  secure: new URL(getRedirectUri()).protocol === 'https:',
+  sameSite: 'lax',
   path: '/',
 };
 
 const NT_STATE_COOKIE_OPTS = {
   httpOnly: true,
-  secure: true,
-  sameSite: 'none',
+  secure: NT_SESSION_COOKIE_OPTS.secure,
+  sameSite: 'lax',
   path: '/auth/ninjatrader/callback',
 };
 
 // Public readiness + active OAuth session status (never expose tokens or secrets).
-app.get('/api/broker/ninjatrader/status', (req, res) => {
+app.get('/api/broker/ninjatrader/status', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const sid = req.cookies?.[NT_SESSION_COOKIE];
-  const session = getNinjaTraderSession(sid);
+  const session = await refreshNinjaTraderSessionIfNeeded(sid);
   const cfg = getNinjaTraderConfig(session?.environment || req.query.env);
-  const oauthConfigured = Boolean(process.env['NINJATRADER_CLIENT_ID']);
-  const connected = Boolean(session);
-  const status = connected
-    ? 'connected'
-    : oauthConfigured
-      ? 'ready-to-connect'
-      : 'credentials-required';
+  const oauthConfigured = true;
+  const connected = Boolean(session && (session.tokenExpiresAt>Date.now() || session.oauth?.tokens?.refresh_token));
+  const status = connected ? 'connected' : 'ready-to-connect';
 
   res.json({
     provider: 'NinjaTrader',
@@ -81,41 +78,30 @@ app.get('/api/broker/ninjatrader/status', (req, res) => {
   });
 });
 
-app.get('/api/broker/ninjatrader/auth/url', (req, res) => {
+const ntAuthAttempts=new Map();
+app.post('/api/broker/ninjatrader/auth/url', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const clientId = process.env['NINJATRADER_CLIENT_ID'];
-  const cfg = getNinjaTraderConfig(typeof req.query.env === 'string' ? req.query.env : undefined);
-  const callbackUrl = getRedirectUri();
-  if (!clientId) {
-    return res.status(400).json({
-      error: 'NINJATRADER_CLIENT_ID is not configured in Settings > Secrets.',
-      callbackUrl,
-    });
+  if (!isAllowedRequestOrigin(req.headers.origin)) return res.status(403).json({error:'Forbidden origin'});
+  const environment = req.body?.environment;
+  if (!['demo','live'].includes(environment)) return res.status(400).json({error:'Choose Demo or Live explicitly'});
+  const now=Date.now();
+  for(const [key,value] of ntAuthAttempts)if(value.until<=now)ntAuthAttempts.delete(key);
+  const ip=req.ip||'unknown';
+  const recent=ntAuthAttempts.get(ip)||{count:0,until:now+60000};
+  if(recent.count>=5||ntAuthAttempts.size>=10000)return res.status(429).json({error:'Too many authorization requests; retry in one minute.'});
+  ntAuthAttempts.set(ip,{count:recent.count+1,until:recent.until});
+  try {
+    const result = await beginNinjaTraderOAuth(environment);
+    res.cookie(NT_STATE_COOKIE,result.nonce,{...NT_STATE_COOKIE_OPTS,maxAge:10*60*1000});
+    return res.json({url:result.url,environment:result.environment,callbackUrl:result.callbackUrl});
+  } catch {
+    return res.status(502).json({error:'NinjaTrader MCP discovery or client registration failed. Check host APP_URL and retry.'});
   }
-
-  const { state, nonce, codeChallenge } = createNinjaTraderOAuthState(cfg.environment);
-  res.cookie(NT_STATE_COOKIE, nonce, {
-    ...NT_STATE_COOKIE_OPTS,
-    maxAge: 10 * 60 * 1000,
-  });
-
-  const authUrl = new URL(cfg.authorizeEndpoint);
-  authUrl.searchParams.set('client_id', clientId);
-  authUrl.searchParams.set('redirect_uri', callbackUrl);
-  authUrl.searchParams.set('response_type', 'code');
-  authUrl.searchParams.set('scope', 'openid');
-  authUrl.searchParams.set('state', state);
-  authUrl.searchParams.set('code_challenge', codeChallenge);
-  authUrl.searchParams.set('code_challenge_method', 'S256');
-
-  return res.json({
-    url: authUrl.toString(),
-    environment: cfg.environment,
-    callbackUrl,
-  });
 });
 
 app.get(['/auth/ninjatrader/callback', '/auth/ninjatrader/callback/'], async (req, res) => {
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Referrer-Policy','no-referrer');
   const errParam = typeof req.query.error === 'string' ? req.query.error : undefined;
   const code = typeof req.query.code === 'string' ? req.query.code : undefined;
   const state = typeof req.query.state === 'string' ? req.query.state : undefined;
@@ -128,54 +114,28 @@ app.get(['/auth/ninjatrader/callback', '/auth/ninjatrader/callback/'], async (re
     return res
       .status(400)
       .type('html')
-      .send(renderNinjaTraderCallbackHtml(false, errParam || 'Invalid or expired NinjaTrader OAuth state'));
+      .send(renderNinjaTraderCallbackHtml(false, errParam ? 'NinjaTrader authorization was declined or interrupted' : 'Invalid or expired NinjaTrader OAuth state'));
   }
 
   try {
-    const clientId = process.env['NINJATRADER_CLIENT_ID'] || '';
-    const clientSecret = process.env['NINJATRADER_CLIENT_SECRET'] || '';
-    const cfg = getNinjaTraderConfig(pending.environment);
-    const body = new URLSearchParams({
-      grant_type: 'authorization_code',
-      client_id: clientId,
-      code,
-      redirect_uri: getRedirectUri(),
-      code_verifier: pending.codeVerifier,
-    });
-    const headers = {
-      Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded',
-    };
-    if (clientSecret) {
-      headers['Authorization'] = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
-    }
-
-    const tokenResp = await fetch(cfg.tokenEndpoint, { method: 'POST', headers, body });
-    const tokenData = await tokenResp.json().catch(() => ({}));
-    if (!tokenResp.ok || !tokenData?.access_token) {
-      throw new Error(tokenData?.error_description || tokenData?.error || 'NinjaTrader token exchange failed');
-    }
-
-    const sessionId = crypto.randomBytes(32).toString('hex');
-    const expiresSec = Number(tokenData.expires_in) || 3600;
-    saveNinjaTraderSession(sessionId, {
-      accessToken: tokenData.access_token,
-      refreshToken: tokenData.refresh_token || null,
-      tokenExpiresAt: Date.now() + expiresSec * 1000,
-      environment: pending.environment,
-    });
-
+    const issuer = typeof req.query.iss === 'string' ? req.query.iss : null;
+    if(issuer && issuer !== getNinjaTraderConfig(pending.environment).issuer) throw new Error('OAuth issuer mismatch');
+    const payload = await finishNinjaTraderOAuth(pending,code);
+    await verifyNinjaTraderConnection(payload.accessToken,pending.environment);
+    const sessionId=crypto.randomBytes(32).toString('hex');
+    deleteNinjaTraderSession(req.cookies?.[NT_SESSION_COOKIE]);
+    saveNinjaTraderSession(sessionId,payload);
     res.cookie(NT_SESSION_COOKIE, sessionId, {
       ...NT_SESSION_COOKIE_OPTS,
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
     return res.type('html').send(renderNinjaTraderCallbackHtml(true));
   } catch (error) {
-    console.error('NinjaTrader OAuth callback error:', error);
+    console.warn('NinjaTrader OAuth callback or read-only verification failed.');
     return res
       .status(500)
       .type('html')
-      .send(renderNinjaTraderCallbackHtml(false, error?.message || 'NinjaTrader token exchange failed'));
+      .send(renderNinjaTraderCallbackHtml(false, 'NinjaTrader authorization or market-data verification failed. Approve Market Data and View Contracts read access and retry.'));
   }
 });
 
@@ -209,7 +169,7 @@ app.get('/api/broker/ninjatrader/gold', async (req, res) => {
   } catch (error) {
     return res.status(502).json({
       connected: true,
-      error: error?.message || 'Unable to query NinjaTrader MCP market data.',
+      error: 'NinjaTrader market data unavailable. Verify read permissions, market-data subscription and reconnect if needed.',
     });
   }
 });

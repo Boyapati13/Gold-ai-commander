@@ -68,6 +68,23 @@ function readNum(obj: Record<string, unknown> | null | undefined, keys: string[]
   return null;
 }
 
+function BrokerCandleChart({candles}:{candles:NonNullable<NinjaTraderGoldFeed['candles']>}) {
+  const bars=candles.slice(-80);
+  const lo=Math.min(...bars.map(c=>c.low)),hi=Math.max(...bars.map(c=>c.high));
+  const span=Math.max(hi-lo,0.1);
+  const y=(p:number)=>(hi-p)/span*100;
+  return <div aria-label="Completed NinjaTrader broker candles" className="space-y-1">
+    <div className="flex justify-between font-mono text-[10px] text-slate-400"><span>Completed OHLC · {bars.length} bars</span><span>{fmtPrice(hi)} / {fmtPrice(lo)}</span></div>
+    <div className="relative h-40 rounded border border-white/[0.06] bg-[#10151b] flex gap-px px-1 py-2 overflow-hidden">
+      {bars.map(b=><div key={b.time} title={new Date(b.time).toISOString()+' · O '+b.open+' H '+b.high+' L '+b.low+' C '+b.close} className="relative flex-1 min-w-px">
+        <div className={`absolute left-1/2 w-px ${b.close>=b.open?'bg-emerald-500':'bg-red-500'}`} style={{top:y(b.high)+'%',height:Math.max(.5,y(b.low)-y(b.high))+'%'}} />
+        <div className={`absolute inset-x-0.5 min-w-px rounded-[1px] ${b.close>=b.open?'bg-emerald-500':'bg-red-500'}`} style={{top:y(Math.max(b.open,b.close))+'%',height:Math.max(1,Math.abs(y(b.close)-y(b.open)))+'%'}} />
+      </div>)}
+    </div>
+    <div className="flex justify-between text-[10px] text-slate-500"><span>{new Date(bars[0].time).toLocaleString('en-GB',{timeZone:'Europe/Malta'})}</span><span>{new Date(bars[bars.length-1].time).toLocaleString('en-GB',{timeZone:'Europe/Malta'})} Malta</span></div>
+  </div>;
+}
+
 const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   selectedInterval,
   onSelectInterval,
@@ -103,21 +120,34 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
     }
   };
 
-  const loadBrokerAndFeed = useCallback(
-    async (envOverride?: 'demo' | 'live', iv = selectedInterval) => {
+  const brokerRequest = useRef(0);
+  const loadBrokerAndFeed = useCallback(async (envOverride?: 'demo' | 'live', iv = selectedInterval) => {
+    const request=++brokerRequest.current;
+    try {
       const status = await fetchNinjaTraderStatus(envOverride ?? ntEnv);
+      if (request!==brokerRequest.current) return null;
       setNtStatus(status);
+      setNtError(null);
       if (status?.connected) {
         const feed = await fetchNinjaTraderGoldFeed(iv);
-        setNtFeed(feed);
-        if (feed?.error) setNtError(feed.error);
+        if(request!==brokerRequest.current)return status;
+        setNtFeed(feed?.connected && !feed.error ? feed : null);
+        if (!feed || feed.error) setNtError(feed?.error || 'No NinjaTrader market-data response.');
       } else {
         setNtFeed(null);
       }
       return status;
-    },
-    [ntEnv, selectedInterval]
-  );
+    } catch {
+      if(request===brokerRequest.current){setNtFeed(null);setNtError('NinjaTrader connection unavailable. Retry from the hosted web app.');}
+      return null;
+    }
+  }, [ntEnv, selectedInterval]);
+
+  useEffect(()=>{
+    if(!ntStatus?.connected)return;
+    const id=window.setInterval(()=>{void loadBrokerAndFeed(ntStatus.environment,selectedInterval);},30000);
+    return ()=>window.clearInterval(id);
+  },[ntStatus?.connected,ntStatus?.environment,selectedInterval,loadBrokerAndFeed]);
 
   const refreshFutures = useCallback(async () => {
     setLoadingFutures(true);
@@ -247,36 +277,31 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   const handleConnectNinjaTrader = async () => {
     setNtError(null);
     setConnecting(true);
+    // Open synchronously from user gesture to avoid popup blockers.
+    const popup=window.open('about:blank','ninjatrader_oauth','width=580,height=720');
+    if(!popup){setConnecting(false);setNtError('Allow popups for this site to sign in to NinjaTrader.');return;}
+    popupRef.current=popup;
+    popup.document.body.textContent='Starting NinjaTrader secure sign-in…';
     try {
-      const auth = await fetchNinjaTraderAuthUrl(ntEnv);
-      if (auth.error || !auth.url) {
-        setConnecting(false);
-        setNtError(auth.error || 'Unable to generate NinjaTrader OAuth URL.');
-        return;
-      }
-      const popup = window.open(auth.url, 'ninjatrader_oauth', 'width=580,height=720');
-      if (!popup) {
-        setConnecting(false);
-        setNtError('Popup blocked. Allow popups for this site to sign in to NinjaTrader.');
-        return;
-      }
-      popupRef.current = popup;
+      const auth=await fetchNinjaTraderAuthUrl(ntEnv);
+      if(auth.error||!auth.url)throw new Error(auth.error||'NinjaTrader authorization URL unavailable.');
+      const url=new URL(auth.url);
+      if(url.origin!=='https://web.ninjatrader.com'||url.searchParams.get('env')!==ntEnv)throw new Error('Unexpected NinjaTrader login destination.');
+      popup.location.href=url.href;
       stopPolling();
-      pollTimerRef.current = window.setInterval(async () => {
-        if (!popup.closed) return;
-        stopPolling();
-        popupRef.current = null;
-        setConnecting(false);
-        await loadBrokerAndFeed(ntEnv, selectedInterval);
-      }, 500);
-    } catch (err: any) {
-      setConnecting(false);
-      setNtError(err?.message || 'Unable to start NinjaTrader sign-in.');
+      pollTimerRef.current=window.setInterval(async()=>{
+        if(!popup.closed)return;
+        stopPolling();popupRef.current=null;setConnecting(false);
+        await loadBrokerAndFeed(ntEnv,selectedInterval);
+      },500);
+    } catch(err:any) {
+      popup.close();popupRef.current=null;setConnecting(false);setNtError(err?.message||'Unable to start NinjaTrader OAuth.');
     }
   };
 
   const handleDisconnect = async () => {
-    await disconnectNinjaTrader();
+    if(!await disconnectNinjaTrader()){setNtError('Logout failed; retry.');return;}
+    ++brokerRequest.current;
     setNtFeed(null);
     setNtError(null);
     await loadBrokerAndFeed(ntEnv, selectedInterval);
@@ -305,7 +330,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
             <div className="flex items-center gap-2">
               <Plug className="h-4 w-4 text-gold-400" />
               <h2 className="font-display text-base font-semibold text-slate-100">
-                NinjaTrader MCP Live Futures Stream
+                NinjaTrader MCP Futures Connection
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
@@ -316,7 +341,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
                   ? `Connected (${ntStatus.environment.toUpperCase()})`
                   : ntStatus?.oauthConfigured
                     ? 'Ready for OAuth Sign-In'
-                    : 'Awaiting NINJATRADER_CLIENT_ID Secret'}
+                    : 'Hosted Node server required'}
               </span>
             </div>
           </div>
@@ -327,7 +352,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
                 <button
                   key={envOpt}
                   type="button"
-                  disabled={Boolean(ntStatus?.connected)}
+                  disabled={Boolean(ntStatus?.connected) || connecting}
                   onClick={() => {
                     setNtEnv(envOpt);
                     loadBrokerAndFeed(envOpt, selectedInterval);
@@ -356,7 +381,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
               <button
                 type="button"
                 onClick={handleConnectNinjaTrader}
-                disabled={connecting}
+                disabled={connecting || !ntStatus?.oauthConfigured}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-4 py-2 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <Plug className="h-3.5 w-3.5" />
@@ -384,19 +409,34 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
 
         {!ntStatus?.connected && (
           <div className="border-t border-white/[0.08] pt-3 text-xs text-slate-400 leading-relaxed">
-            To stream live Bid/Ask ticks, Depth of Market (DOM), and broker candles from your NinjaTrader / Tradovate account, register your OAuth callback{' '}
-            <code className="font-mono text-slate-200">{callbackPreview}</code> inside NinjaTrader Web Settings → API Access, set{' '}
-            <code className="font-mono text-slate-200">NINJATRADER_CLIENT_ID</code> &amp;{' '}
-            <code className="font-mono text-slate-200">NINJATRADER_CLIENT_SECRET</code> in Settings → Secrets, and click Connect above. Meanwhile, delayed public COMEX Gold Futures (<strong className="text-slate-200">GC=F</strong>) OHLCV analysis runs below.
+            {ntStatus?.oauthConfigured ? <>Select Demo and Connect. The app discovers NinjaTrader OAuth automatically. Approve only <strong>Market Data</strong> and <strong>View Contracts</strong> read access; leave Trade, Manage Alerts and Manage Risk Settings off. Callback: <code className="font-mono text-slate-200">{callbackPreview}</code>. Snapshots are polled every 30 seconds; they are not a tick stream.</> : <>Open the hosted Gold AI Commander web application to connect. The standalone Android APK cannot complete server-side OAuth. Public GC=F research remains available.</>}
           </div>
         )}
 
+        {ntStatus?.connected && ntFeed && !ntFeed.error && (
+          <div className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0b0e12] p-4">
+            <div className="flex flex-wrap justify-between gap-2 text-xs">
+              <strong className="text-slate-100">{ntFeed.contracts?.gc ?? 'Unresolved GC'} · {ntFeed.intervalKey ?? selectedInterval} · broker snapshots</strong>
+              <span className="text-slate-400">Provider quote: {ntFeed.quoteObservedAt ? new Date(ntFeed.quoteObservedAt).toLocaleString('en-GB',{timeZone:'Europe/Malta'})+' Malta' : 'Missing timestamp'} · age {ntFeed.quoteAgeSeconds ?? '—'}s at retrieval</span>
+            </div>
+            <p className="text-xs text-amber-300">{ntFeed.warning || 'Read-only data. Trade execution is disabled.'}</p>
+            {ntFeed.intervalKey === selectedInterval && ntFeed.candles && ntFeed.candles.length > 0 && <BrokerCandleChart candles={ntFeed.candles} />}
+            {ntFeed.analysis && ntFeed.intervalKey === selectedInterval && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div><span className="text-slate-500">Research verdict</span><div className="font-semibold text-slate-200">{ntFeed.analysis.verdict}</div></div>
+                <div><span className="text-slate-500">Confluence</span><div className="font-mono text-slate-200">{ntFeed.analysis.score}/100</div></div>
+                <div><span className="text-slate-500">RSI</span><div className="font-mono text-slate-200">{ntFeed.analysis.indicators.rsi.toFixed(1)}</div></div>
+                <div><span className="text-slate-500">ATR</span><div className="font-mono text-slate-200">{fmtPrice(ntFeed.analysis.levels.atr)}</div></div>
+              </div>
+            )}
+          </div>
+        )}
         {/* Authenticated NinjaTrader Live Broker Telemetry */}
         {ntStatus?.connected && ntFeed && !ntFeed.error && (
           <div className="grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-4 lg:grid-cols-12">
             <div className="space-y-3 lg:col-span-5">
               <div className="text-xs font-medium text-slate-400">
-                NinjaTrader Front-Month Snapshots ({ntFeed.contracts?.gc} · {ntFeed.contracts?.mgc})
+                NinjaTrader Fixed-Expiry Snapshots ({ntFeed.contracts?.gc} · {ntFeed.contracts?.mgc})
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3">

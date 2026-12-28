@@ -534,7 +534,7 @@ export interface NinjaTraderGoldFeed {
   allowedTools?: string[];
   contracts?: {
     gc: string;
-    mgc: string;
+    mgc: string | null;
   };
   snapshots?: {
     gc: Record<string, unknown> | null;
@@ -549,6 +549,12 @@ export interface NinjaTraderGoldFeed {
     imbalanceLabel: string;
   } | null;
   historyBars?: number;
+  candles?: {time:number;closeTime:number;open:number;high:number;low:number;close:number;volume:number}[];
+  intervalKey?: string;
+  quoteObservedAt?: string | null;
+  quoteAgeSeconds?: number | null;
+  executionEnabled?: boolean;
+  warning?: string;
   analysis?: {
     price: number;
     score: number;

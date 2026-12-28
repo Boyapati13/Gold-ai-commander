@@ -146,8 +146,8 @@ export async function fetchNinjaTraderAuthUrl(
   if (isStandaloneApp()) {
     return { error: 'NinjaTrader OAuth requires the hosted server environment.' };
   }
-  const resp = await fetch(`/api/broker/ninjatrader/auth/url?env=${env}`, {
-    credentials: 'include',
+  const resp = await fetch('/api/broker/ninjatrader/auth/url', {
+    method:'POST', credentials:'include', headers:{'Content-Type':'application/json'}, body:JSON.stringify({environment:env}),
   });
   return resp.json();
 }

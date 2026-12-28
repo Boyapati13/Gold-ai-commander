@@ -18,6 +18,39 @@ Open the configured server port (default 3000). The Android and PWA builds also
 support direct client-side feeds; individual sources may be unavailable due to
 network or CORS restrictions.
 
+### Connect NinjaTrader MCP (read-only)
+
+Use a desktop browser at the running Node application. Set `APP_URL` to the exact
+HTTPS origin (e.g. `https://your-host.example`); for local testing the default is
+`http://localhost:3000`. Restart the server after changing it. The public
+callback is `/auth/ninjatrader/callback` on that origin. The standalone APK
+cannot host the server-side OAuth session; use the hosted web app.
+
+Open Futures → NinjaTrader MCP → Demo → Connect. OAuth discovery and dynamic
+client registration use the official MCP SDK; no manually registered client
+ID or secret is required. In NinjaTrader's browser consent, enable **Market Data**
+and **View Contracts** read access, leaving trading, alert management and risk
+changes disabled. The server verifies the presence of the required read-only MCP
+tools after authorization, binds authorization and refresh tokens to the exact
+Demo/Live resource, and never sends tokens to the frontend. Sessions are held
+in process memory and must be reauthorized after a server restart. Live and
+Demo are separate. The sign-out button removes local authorization state; revoke
+server-side permissions in NinjaTrader authorized apps if desired.
+
+Demo: `https://mcp-demo.tradovateapi.com/mcp`; Live:
+`https://mcp-live.tradovateapi.com/mcp`.
+The broker panel polls read-only snapshots and completed candles every 30 seconds,
+shows quote timestamps and a candlestick chart from the exact selected fixed-expiry
+GC contract. It requires valid completed candles and a provider quote timestamp
+before producing broker research analysis. Optional server variables
+`NINJATRADER_GC_SYMBOL` and `NINJATRADER_MGC_SYMBOL` pin exact supported futures
+symbols; automatic selection is an expiry-based candidate, not a liquidity
+guarantee. MCP is not a continuous WebSocket stream, and exchange market-data
+entitlements still apply. The public rolling GC=F scanner remains separate;
+verified real-time trade-alert dispatch has not been enabled.
+
+Official documentation: https://docs.ninjatrader.com/mcp/connect
+
 ### Alerts
 
 - All timeframe alerts use the same seven-gate rules and completed candles.

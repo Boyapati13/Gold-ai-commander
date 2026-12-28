@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { marketDataConnector } from './ninjatrader-mcp.js';
@@ -12,9 +13,9 @@ const MAX_PENDING_STATES = 1000;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SESSIONS = 2000;
 
-const globalStore = globalThis;
-const pendingStates = (globalStore.__ntPendingStates ??= new Map());
-const sessions = (globalStore.__ntSessions ??= new Map());
+const pendingStates = new Map();
+const sessions = new Map();
+const refreshes = new Map();
 
 export function getAppUrl() {
   const raw = process.env['APP_URL'] || 'http://localhost:3000';
@@ -30,7 +31,7 @@ export function isAllowedRequestOrigin(originHeader) {
 }
 
 export function getNinjaTraderEnv(rawEnv) {
-  const v = (rawEnv || process.env['NINJATRADER_ENV'] || 'demo').toLowerCase();
+  const v = String(rawEnv || process.env['NINJATRADER_ENV'] || 'demo').toLowerCase();
   return v === 'live' ? 'live' : 'demo';
 }
 
@@ -40,21 +41,25 @@ export function getNinjaTraderConfig(rawEnv) {
     ? {
         environment,
         mcpEndpoint: 'https://mcp-live.tradovateapi.com/mcp',
-        authorizeEndpoint: 'https://web.ninjatrader.com/oauth?env=live',
-        tokenEndpoint: 'https://live.tradovateapi.com/auth/oauthtoken',
+        issuer: 'https://live.tradovateapi.com',
       }
     : {
         environment,
         mcpEndpoint: 'https://mcp-demo.tradovateapi.com/mcp',
-        authorizeEndpoint: 'https://web.ninjatrader.com/oauth?env=demo',
-        tokenEndpoint: 'https://demo.tradovateapi.com/auth/oauthtoken',
+        issuer: 'https://demo.tradovateapi.com',
       };
 }
 
 export function getRedirectUri() {
-  const custom = process.env['NINJATRADER_REDIRECT_URI'];
-  if (custom && custom.trim()) return custom.trim().replace(/\/+$/, '');
-  return `${getAppUrl()}/auth/ninjatrader/callback`;
+  const app = new URL(getAppUrl());
+  if (app.protocol !== 'https:' && !(app.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(app.hostname))) {
+    throw new Error('APP_URL must be HTTPS (or local loopback for development).');
+  }
+  if (app.username || app.password || app.search || app.hash || app.pathname !== '/') throw new Error('APP_URL must be the app origin.');
+  const url = new URL('/auth/ninjatrader/callback',app);
+  const custom=process.env.NINJATRADER_REDIRECT_URI?.trim();
+  if (custom && custom !== url.href) throw new Error('OAuth callback must match APP_URL and /auth/ninjatrader/callback.');
+  return url.href;
 }
 
 function sha256Hex(value) {
@@ -81,8 +86,9 @@ export function createNinjaTraderOAuthState(environment) {
   const codeChallenge = base64Url(crypto.createHash('sha256').update(codeVerifier).digest());
 
   pendingStates.set(state, {
-    nonceHash: sha256Hex(nonce),
+    state, nonceHash: sha256Hex(nonce),
     codeVerifier,
+    redirectUrl:getRedirectUri(),
     environment: getNinjaTraderEnv(environment),
     expiresAt: now + STATE_TTL_MS,
   });
@@ -117,6 +123,7 @@ export function saveNinjaTraderSession(sessionId, payload) {
   }
   sessions.set(sessionId, {
     accessToken: payload.accessToken,
+    oauth:payload.oauth,
     refreshToken: payload.refreshToken || null,
     tokenExpiresAt: payload.tokenExpiresAt || now + 55 * 60 * 1000,
     environment: getNinjaTraderEnv(payload.environment),
@@ -140,47 +147,116 @@ export function deleteNinjaTraderSession(sessionId) {
   if (sessionId) sessions.delete(sessionId);
 }
 
-export async function refreshNinjaTraderSessionIfNeeded(sessionId) {
-  const session = getNinjaTraderSession(sessionId);
-  if (!session) return null;
-  if (Date.now() < session.tokenExpiresAt - 60_000) return session;
-  if (!session.refreshToken) return session;
-
-  const clientId = process.env['NINJATRADER_CLIENT_ID'];
-  const clientSecret = process.env['NINJATRADER_CLIENT_SECRET'];
-  if (!clientId) return session;
-
-  const cfg = getNinjaTraderConfig(session.environment);
-  try {
-    const body = new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: session.refreshToken,
-      client_id: clientId,
-    });
-    const headers = {
-      Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded',
-    };
-    if (clientSecret) {
-      headers['Authorization'] = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
+// Use the official MCP SDK, with environment-bound discovery and public-client DCR.
+// NinjaTrader documents JSON token bodies; SDK supplies form fields, converted here.
+function oauthFetch(cfg, fetchImpl) {
+  return async (input, init={}) => {
+    const url=new URL(input instanceof Request ? input.url : input);
+    if (![new URL(cfg.mcpEndpoint).origin,cfg.issuer].includes(url.origin) || url.protocol!=='https:' || url.username || url.password) {
+      throw new Error('OAuth discovery attempted an untrusted endpoint');
     }
-    const resp = await fetch(cfg.tokenEndpoint, { method: 'POST', headers, body });
-    if (!resp.ok) return session;
-    const data = await resp.json();
-    if (data?.access_token) {
-      const expiresSec = Number(data.expires_in) || 3600;
-      saveNinjaTraderSession(sessionId, {
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token || session.refreshToken,
-        tokenExpiresAt: Date.now() + expiresSec * 1000,
-        environment: session.environment,
-      });
-      return getNinjaTraderSession(sessionId);
+    const options={...init,redirect:'error',signal:AbortSignal.timeout(15000)};
+    if (url.origin===cfg.issuer && url.pathname==='/auth/oauthtoken' && init.body instanceof URLSearchParams) {
+      const headers=new Headers(init.headers);
+      headers.set('Content-Type','application/json');
+      const body=Object.fromEntries(init.body.entries());
+      if(body.resource!==cfg.mcpEndpoint) throw new Error('Missing or mismatched OAuth resource');
+      options.headers=headers;options.body=JSON.stringify(body);
     }
-  } catch {
-    // Keep existing token until natural expiry
+    return fetchImpl(url,options);
+  };
+}
+function validateDiscovery(cfg, state) {
+  const meta=state.authorizationServerMetadata;
+  const resource=state.resourceMetadata;
+  if (state.authorizationServerUrl!==cfg.issuer || meta?.issuer!==cfg.issuer ||
+      resource?.resource!==cfg.mcpEndpoint || !resource.authorization_servers?.includes(cfg.issuer) ||
+      !resource.scopes_supported?.includes('mcp:connect') || !meta.code_challenge_methods_supported?.includes('S256')) {
+    throw new Error('Unexpected NinjaTrader MCP authorization metadata');
   }
-  return session;
+  const authorize=new URL(meta.authorization_endpoint);
+  if(authorize.origin!=='https://web.ninjatrader.com' || authorize.searchParams.get('env')!==cfg.environment ||
+      new URL(meta.token_endpoint).origin!==cfg.issuer || new URL(meta.token_endpoint).pathname!=='/auth/oauthtoken' ||
+      (meta.registration_endpoint && new URL(meta.registration_endpoint).origin!==cfg.issuer)) {
+    throw new Error('Unexpected NinjaTrader authorization endpoint');
+  }
+}
+function makeOAuthProvider(record,cfg) {
+  return {
+    redirectUrl:record.redirectUrl,
+    clientMetadata:{client_name:'Aurum Gold Desk',redirect_uris:[record.redirectUrl],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none',scope:'mcp:connect'},
+    state:()=>record.state,
+    clientInformation:()=>record.clientInfo,
+    saveClientInformation:value=>{record.clientInfo=value;},
+    tokens:()=>record.tokens,
+    saveTokens:value=>{record.tokens=value;record.tokenExpiresAt=Date.now()+(Number(value.expires_in)||4800)*1000;},
+    saveCodeVerifier:value=>{record.codeVerifier=value;},
+    codeVerifier:()=>record.codeVerifier,
+    redirectToAuthorization:url=>{record.authUrl=url.href;},
+    discoveryState:()=>record.discovery,
+    saveDiscoveryState:value=>{validateDiscovery(cfg,value);record.discovery=value;},
+    validateResourceURL:async (_,resource)=>{
+      if(resource!==cfg.mcpEndpoint) throw new Error('MCP protected resource does not match the selected environment');
+      return new URL(cfg.mcpEndpoint);
+    },
+  };
+}
+
+async function runOAuth(record,environment,authorizationCode,fetchImpl=fetch) {
+  const cfg=getNinjaTraderConfig(environment);
+  if(record.discovery) validateDiscovery(cfg, record.discovery);
+  return auth(makeOAuthProvider(record,cfg), {
+    serverUrl:cfg.mcpEndpoint,
+    resourceMetadataUrl:new URL('/.well-known/oauth-protected-resource/mcp',cfg.mcpEndpoint),
+    scope:'mcp:connect',authorizationCode,fetchFn:oauthFetch(cfg,fetchImpl),
+  });
+}
+
+export async function beginNinjaTraderOAuth(environment,fetchImpl=fetch) {
+  const {state,nonce}=createNinjaTraderOAuthState(environment);
+  const record=pendingStates.get(state);
+  try {
+    const result=await runOAuth(record,record.environment,undefined,fetchImpl);
+    if(result!=='REDIRECT' || !record.authUrl || !record.clientInfo) throw new Error('OAuth authorization URL unavailable');
+    return {state,nonce,url:record.authUrl,environment:record.environment,callbackUrl:record.redirectUrl};
+  } catch(error) {
+    pendingStates.delete(state);
+    throw error;
+  }
+}
+
+export async function finishNinjaTraderOAuth(record,code,fetchImpl=fetch) {
+  if(!record?.clientInfo || !record.discovery || !code) throw new Error('Missing OAuth authorization state');
+  const result=await runOAuth(record,record.environment,code,fetchImpl);
+  if(result!=='AUTHORIZED' || !record.tokens?.access_token) throw new Error('NinjaTrader authorization failed');
+  const {tokens,tokenExpiresAt,clientInfo,discovery,redirectUrl}=record;
+  return {accessToken:tokens.access_token,refreshToken:tokens.refresh_token,tokenExpiresAt,environment:record.environment,
+    oauth:{tokens,tokenExpiresAt,clientInfo,discovery,redirectUrl}};
+}
+
+export async function refreshNinjaTraderSessionIfNeeded(sessionId,fetchImpl=fetch) {
+  const session=getNinjaTraderSession(sessionId);
+  if(!session) return null;
+  if(Date.now()<session.tokenExpiresAt-60000) return session;
+  if(!session.oauth?.tokens?.refresh_token) return Date.now()<session.tokenExpiresAt?session:null;
+  if(refreshes.has(sessionId)) return refreshes.get(sessionId);
+  const refresh=(async()=>{
+    // Copy prior state; retain old token only while actually valid if refresh fails.
+    const record={...session.oauth};
+    try {
+      const result=await runOAuth(record,session.environment,undefined,fetchImpl);
+      if(result==='AUTHORIZED' && record.tokens?.access_token && sessions.get(sessionId)===session) {
+        saveNinjaTraderSession(sessionId,{environment:session.environment,accessToken:record.tokens.access_token,
+          refreshToken:record.tokens.refresh_token,tokenExpiresAt:record.tokenExpiresAt,oauth:record});
+        return getNinjaTraderSession(sessionId);
+      }
+    } catch { /* do not expose authorization errors or tokens */ }
+    if(Date.now()<session.tokenExpiresAt && sessions.get(sessionId)===session) return session;
+    if(sessions.get(sessionId)===session) deleteNinjaTraderSession(sessionId);
+    return null;
+  })();
+  refreshes.set(sessionId,refresh);
+  try{return await refresh;}finally{refreshes.delete(sessionId);}
 }
 
 export function renderNinjaTraderCallbackHtml(success, errorMessage) {
@@ -212,173 +288,157 @@ export function renderNinjaTraderCallbackHtml(success, errorMessage) {
 </html>`;
 }
 
-// Parse JSON payloads returned in MCP tool text/content blocks
+// MCP results may be structuredContent, JSON text, or a provider envelope.
 export function parseMcpToolPayload(readResult) {
-  const content = readResult?.result?.content;
-  if (!Array.isArray(content)) return readResult?.result ?? null;
-  for (const item of content) {
-    if (item?.type === 'json' && item.json !== undefined) return item.json;
-    if (item?.type === 'text' && typeof item.text === 'string') {
-      try {
-        return JSON.parse(item.text);
-      } catch {
-        return { text: item.text };
-      }
+  const result=readResult?.result;
+  if (result?.structuredContent!==undefined) return result.structuredContent;
+  for (const item of result?.content||[]) {
+    if(item?.type==='json' && item.json!==undefined) return item.json;
+    if(item?.type==='text' && typeof item.text==='string') {
+      try { return JSON.parse(item.text); } catch { /* no fabricated data */ }
     }
   }
-  return content[0] ?? null;
+  return null;
 }
-
-function extractContractName(searchPayload, fallbackPrefix) {
-  const list = Array.isArray(searchPayload)
-    ? searchPayload
-    : Array.isArray(searchPayload?.contracts)
-      ? searchPayload.contracts
-      : Array.isArray(searchPayload?.results)
-        ? searchPayload.results
-        : [];
-  const active = list.find((c) => typeof c?.name === 'string' && c.name.toUpperCase().startsWith(fallbackPrefix))
-    || list[0];
-  return active?.name || active?.symbol || null;
+function unwrap(payload) {return payload?.data ?? payload?.result ?? payload;}
+function listRows(payload,keys) {
+  const value=unwrap(payload);
+  if(Array.isArray(value))return value;
+  for(const key of keys)if(Array.isArray(value?.[key]))return value[key];
+  return [];
 }
-
-function normalizeMcpBars(historyPayload, interval) {
-  const rawBars = Array.isArray(historyPayload)
-    ? historyPayload
-    : Array.isArray(historyPayload?.bars)
-      ? historyPayload.bars
-      : Array.isArray(historyPayload?.candles)
-        ? historyPayload.candles
-        : Array.isArray(historyPayload?.data)
-          ? historyPayload.data
-          : [];
-
-  const stepMs =
-    interval === '5m' ? 5 * 60_000
-    : interval === '15m' ? 15 * 60_000
-    : interval === '1h' ? 60 * 60_000
-    : interval === '4h' ? 4 * 60 * 60_000
-    : 24 * 60 * 60_000;
-
-  const out = [];
-  for (const b of rawBars) {
-    const rawTime = b?.timestamp ?? b?.time ?? b?.t ?? b?.date;
-    const tMs = typeof rawTime === 'number'
-      ? (rawTime < 1e12 ? rawTime * 1000 : rawTime)
-      : Date.parse(String(rawTime || ''));
-    const o = Number(b?.open ?? b?.o);
-    const h = Number(b?.high ?? b?.h);
-    const l = Number(b?.low ?? b?.l);
-    const c = Number(b?.close ?? b?.c);
-    const v = Number(b?.volume ?? b?.upVolume ?? b?.v ?? 0);
-    if (!Number.isFinite(tMs) || ![o, h, l, c].every(Number.isFinite) || c <= 0 || h < l) continue;
-    out.push({
-      time: tMs,
-      closeTime: tMs + stepMs - 1,
-      open: o,
-      high: h,
-      low: l,
-      close: c,
-      volume: Number.isFinite(v) && v >= 0 ? v : 0,
-    });
+const positive=v=>typeof v==='number' && Number.isFinite(v) && v>0;
+const number=v=>typeof v==='number'?v:typeof v==='string' && v.trim()?Number(v):NaN;
+function timestamp(v) {
+  if(typeof v==='number')return v<1e12?v*1000:v;
+  if(typeof v==='string' && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(v))return Date.parse(v);
+  return NaN;
+}
+const exactContract=(symbol,root)=>typeof symbol==='string' && new RegExp('^'+root+'[FGHJKMNQUVXZ][0-9]{1,4}$','i').test(symbol);
+const MONTHS='FGHJKMNQUVXZ';
+export function selectGoldContract(payload,root,now=Date.now(),preferred) {
+  const rows=listRows(payload,['contracts','results','items']);
+  const date=new Date(now), currentYear=date.getUTCFullYear(), currentMonth=date.getUTCMonth();
+  const candidates=[];
+  for(const row of rows) {
+    const symbol=row?.symbol??row?.name;
+    if (!exactContract(symbol, root) || row?.isExpired===true || row?.active===false || row?.isActive===false) continue;
+    const exchange=row?.exchange?.name??row?.exchange;
+    if (typeof exchange==='string' && !['COMEX','CMX','CME','CME GROUP'].includes(exchange.toUpperCase()))continue;
+    const month=MONTHS.indexOf(symbol[root.length].toUpperCase());
+    const suffix=symbol.slice(root.length+1);
+    let year=Number(suffix);
+    if(suffix.length<4) {
+      const cycle=10**suffix.length;
+      year=Math.floor(currentYear/cycle)*cycle+year;
+      if(year<currentYear)year+=cycle;
+    }
+    const expiry=timestamp(row?.expirationTime??row?.expirationDate??row?.expiry??row?.expiration);
+    if(Number.isFinite(expiry) && expiry<=now)continue;
+    // Without an explicit expiration, do not auto-select the current delivery month.
+    if(!Number.isFinite(expiry) && (year<currentYear || (year===currentYear&&month<=currentMonth) || year>currentYear+2))continue;
+    candidates.push({symbol:symbol.toUpperCase(),expiry:Number.isFinite(expiry)?expiry:Date.UTC(year,month,1),front:row?.isFrontMonth===true});
   }
-  return out.sort((a, b) => a.time - b.time);
+  if(preferred) {
+    const found=candidates.find(c=>c.symbol===preferred.toUpperCase());
+    if(!found)throw new Error('Configured '+root+' contract not found or expiry unverified');
+    return found.symbol;
+  }
+  return candidates.sort((a,b)=>Number(b.front)-Number(a.front)||a.expiry-b.expiry)[0]?.symbol??null;
 }
-
-function summarizeDom(domPayload) {
-  if (!domPayload || typeof domPayload !== 'object') return null;
-  const bids = Array.isArray(domPayload.bids) ? domPayload.bids : [];
-  const asks = Array.isArray(domPayload.offers || domPayload.asks) ? (domPayload.offers || domPayload.asks) : [];
-  const mapLevel = (lvl) => ({
-    price: Number(lvl?.price ?? lvl?.p ?? 0),
-    size: Number(lvl?.size ?? lvl?.volume ?? lvl?.qty ?? lvl?.s ?? 0),
-  });
-  const topBids = bids.map(mapLevel).filter((l) => l.price > 0 && l.size >= 0).slice(0, 5);
-  const topAsks = asks.map(mapLevel).filter((l) => l.price > 0 && l.size >= 0).slice(0, 5);
-  const totalBidSize = topBids.reduce((s, l) => s + l.size, 0);
-  const totalAskSize = topAsks.reduce((s, l) => s + l.size, 0);
-  const total = totalBidSize + totalAskSize;
-  const bidRatioPct = total > 0 ? Number(((totalBidSize / total) * 100).toFixed(1)) : 50;
-  return {
-    bids: topBids,
-    asks: topAsks,
-    totalBidSize,
-    totalAskSize,
-    bidRatioPct,
-    imbalanceLabel: bidRatioPct >= 58 ? 'Bid-Heavy (Buyers)' : bidRatioPct <= 42 ? 'Ask-Heavy (Sellers)' : 'Balanced Book',
-  };
+export function normalizeMcpBars(historyPayload,interval,cutoff=Date.now(),symbol) {
+  const obj=unwrap(historyPayload);
+  const reported=obj?.symbol??obj?.contract?.symbol;
+  if(reported && symbol && reported.toUpperCase()!==symbol.toUpperCase())throw new Error('History contract mismatch');
+  const rawBars=listRows(historyPayload,['bars','candles','items']);
+  const step={ '5m':300000,'15m':900000,'1h':3600000,'4h':14400000,'1d':86400000 }[interval];
+  if(!step||!Number.isFinite(cutoff))return [];
+  const out=new Map();
+  for(const b of rawBars) {
+    if(b?.symbol&&symbol&&b.symbol.toUpperCase()!==symbol.toUpperCase())continue;
+    if(b?.isComplete===false || b?.complete===false)continue;
+    const time=timestamp(b?.timestamp??b?.time??b?.t??b?.date);
+    const open=number(b?.open??b?.o),high=number(b?.high??b?.h),low=number(b?.low??b?.l),close=number(b?.close??b?.c);
+    const end=timestamp(b?.endTime??b?.closeTime);
+    const closeTime=Math.max(time+step-1,Number.isFinite(end)?end-1:0);
+    if(!Number.isSafeInteger(time)||time<=0||closeTime>=cutoff||![open,high,low,close].every(positive)||low>Math.min(open,close)||high<Math.max(open,close)||high<low)continue;
+    const volume=number(b?.volume??b?.v);
+    if(!out.has(time))out.set(time,{time,closeTime,open,high,low,close,volume:Number.isFinite(volume)&&volume>=0?volume:0});
+  }
+  return [...out.values()].sort((a,b)=>a.time-b.time);
 }
-
-export async function fetchNinjaTraderGoldFeed(accessToken, environment = 'demo', interval = '15m') {
-  const cfg = getNinjaTraderConfig(environment);
-  const transport = new StreamableHTTPClientTransport(new URL(cfg.mcpEndpoint), {
-    requestInit: {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    },
-  });
-  const client = new Client(
-    { name: 'aurum-gold-desk', version: '1.0.0' },
-    { capabilities: {} }
-  );
-
-  await client.connect(transport);
+export function normalizeMcpSnapshot(payload,symbol) {
+  const obj=unwrap(payload);
+  const rows=listRows(payload,['snapshots','quotes','symbols','items']);
+  const candidates=[...rows,obj?.[symbol]?{...obj[symbol],symbol}:null,obj];
+  const row=candidates.find(r=>typeof (r?.symbol??r?.contract?.symbol??r?.name)==='string' && (r.symbol??r.contract?.symbol??r.name).toUpperCase()===symbol);
+  if(!row)return null;
+  const quote=row.quote??row.marketData??row;
+  const observed=timestamp(quote.timestamp??quote.time??quote.updatedAt??row.timestamp);
+  const last=number(quote.last??quote.lastPrice??quote.price),bid=number(quote.bid??quote.bidPrice),ask=number(quote.ask??quote.askPrice);
+  const validSpread=positive(bid)&&positive(ask)&&ask>=bid;
+  return {symbol,last:positive(last)?last:null,bid:validSpread?bid:null,ask:validSpread?ask:null,
+    observedAt:Number.isFinite(observed)&&observed>0&&observed<=Date.now()+1000?new Date(observed).toISOString():null,
+    delayed:typeof quote.delayed==='boolean'?quote.delayed:typeof quote.isDelayed==='boolean'?quote.isDelayed:null};
+}
+function summarizeDom(payload,symbol) {
+  const obj=unwrap(payload);
+  if(!obj||typeof obj!=='object'||(obj.symbol&&obj.symbol.toUpperCase()!==symbol))return null;
+  const map=l=>({price:number(l?.price??l?.p),size:number(l?.size??l?.volume??l?.qty??l?.s)});
+  const levels=arr=>(Array.isArray(arr)?arr:[]).map(map).filter(l=>positive(l.price)&&Number.isFinite(l.size)&&l.size>0).slice(0,5);
+  const bids=levels(obj.bids),asks=levels(obj.offers??obj.asks);
+  if(!bids.length||!asks.length)return null;
+  const totalBidSize=bids.reduce((n,l)=>n+l.size,0),totalAskSize=asks.reduce((n,l)=>n+l.size,0);
+  const bidRatioPct=Number((100*totalBidSize/(totalBidSize+totalAskSize)).toFixed(1));
+  return {bids,asks,totalBidSize,totalAskSize,bidRatioPct,imbalanceLabel:bidRatioPct>=58?'Bid-Heavy Book':bidRatioPct<=42?'Ask-Heavy Book':'Balanced Book'};
+}
+async function withBrokerClient(accessToken,environment,operation) {
+  const cfg=getNinjaTraderConfig(environment);
+  const transport=new StreamableHTTPClientTransport(new URL(cfg.mcpEndpoint),{requestInit:{headers:{Authorization:`Bearer ${accessToken}`}}});
+  const client=new Client({name:'aurum-gold-desk',version:'1.0.0'},{capabilities:{}});
   try {
-    const connector = marketDataConnector(client);
-    const availableTools = await connector.discover();
-
-    const [gcSearch, mgcSearch] = await Promise.all([
-      connector.read('search_contracts', { query: 'GC' }).catch(() => null),
-      connector.read('search_contracts', { query: 'MGC' }).catch(() => null),
-    ]);
-
-    const gcPayload = gcSearch ? parseMcpToolPayload(gcSearch) : null;
-    const mgcPayload = mgcSearch ? parseMcpToolPayload(mgcSearch) : null;
-    const gcContract = extractContractName(gcPayload, 'GC') || 'GC';
-    const mgcContract = extractContractName(mgcPayload, 'MGC') || 'MGC';
-
-    const timeframeArg =
-      interval === '5m' ? '5m'
-      : interval === '15m' ? '15m'
-      : interval === '1h' ? '1h'
-      : interval === '4h' ? '4h'
-      : '1d';
-
-    const [gcSnapRes, mgcSnapRes, domRes, historyRes] = await Promise.all([
-      connector.read('market_snapshot', { symbol: gcContract }).catch(() => null),
-      connector.read('market_snapshot', { symbol: mgcContract }).catch(() => null),
-      connector.read('dom_snapshot', { symbol: gcContract }).catch(() => null),
-      connector.read('market_history', { symbol: gcContract, timeframe: timeframeArg, count: 220 }).catch(() => null),
-    ]);
-
-    const gcSnapshot = gcSnapRes ? parseMcpToolPayload(gcSnapRes) : null;
-    const mgcSnapshot = mgcSnapRes ? parseMcpToolPayload(mgcSnapRes) : null;
-    const domSummary = domRes ? summarizeDom(parseMcpToolPayload(domRes)) : null;
-    const historyPayload = historyRes ? parseMcpToolPayload(historyRes) : null;
-    const candles = normalizeMcpBars(historyPayload, interval).filter((c) => c.closeTime < Date.now());
-
-    const technicals = candles.length >= 35 ? computeTechnicalConfluence(candles, interval.toUpperCase()) : null;
-
-    return {
-      provider: 'NinjaTrader MCP',
-      environment: cfg.environment,
-      endpoint: cfg.mcpEndpoint,
-      updatedAt: new Date().toISOString(),
-      allowedTools: availableTools.map((t) => t.name),
-      contracts: {
-        gc: gcContract,
-        mgc: mgcContract,
-      },
-      snapshots: {
-        gc: gcSnapshot,
-        mgc: mgcSnapshot,
-      },
-      dom: domSummary,
-      historyBars: candles.length,
-      analysis: technicals,
-    };
+    await client.connect(transport,{timeout:20000});
+    return await operation(marketDataConnector(client),cfg);
   } finally {
-    await client.close().catch(() => {});
+    await transport.terminateSession().catch(()=>{});
+    await client.close().catch(()=>{});
   }
+}
+const REQUIRED_TOOLS=['search_contracts','market_snapshot','market_history'];
+export async function verifyNinjaTraderConnection(accessToken,environment) {
+  return withBrokerClient(accessToken,environment,async connector=>{
+    const names=(await connector.discover()).map(t=>t.name);
+    if(!REQUIRED_TOOLS.every(n=>names.includes(n)))throw new Error('Required market-data permissions unavailable');
+    return names;
+  });
+}
+export async function queryGoldMarketData(connector,environment,interval,now=Date.now()) {
+  const cfg=getNinjaTraderConfig(environment);
+  const allowedTools=(await connector.discover()).map(t=>t.name);
+  if(!REQUIRED_TOOLS.every(n=>allowedTools.includes(n)))throw new Error('Required market-data permissions unavailable');
+  const read=async(name,args)=>parseMcpToolPayload(await connector.read(name,args));
+  const [gcProducts,mgcProducts]=await Promise.all([read('search_contracts',{text:'GC'}),read('search_contracts',{text:'MGC'}).catch(()=>null)]);
+  const gc=selectGoldContract(gcProducts,'GC',now,process.env.NINJATRADER_GC_SYMBOL);
+  const mgc=selectGoldContract(mgcProducts,'MGC',now,process.env.NINJATRADER_MGC_SYMBOL);
+  if(!gc)throw new Error('No safe fixed-expiry GC contract resolved; check contract permissions or set NINJATRADER_GC_SYMBOL.');
+  const sizes={'5m':5,'15m':15,'1h':60,'4h':240,'1d':1};
+  if(!sizes[interval])throw new Error('Unsupported interval');
+  const [quotes,history,dom]=await Promise.all([
+    read('market_snapshot',{symbols:mgc?[gc,mgc]:[gc]}),
+    read('market_history',{symbol:gc,barType:interval==='1d'?'Daily':'Minute',barSize:sizes[interval],count:240}),
+    allowedTools.includes('dom_snapshot')?read('dom_snapshot',{symbol:gc,depth:5}).catch(()=>null):null,
+  ]);
+  const gcSnapshot=normalizeMcpSnapshot(quotes,gc),mgcSnapshot=mgc?normalizeMcpSnapshot(quotes,mgc):null;
+  const observed=Date.parse(gcSnapshot?.observedAt||'');
+  const candles=Number.isFinite(observed)?normalizeMcpBars(history,interval,Math.min(now,observed),gc):[];
+  // A snapshot timestamp is not proof of exchange entitlement or executable prices.
+  const analysis=candles.length>=200?computeTechnicalConfluence(candles,interval.toUpperCase()):null;
+  return {provider:'NinjaTrader MCP',environment:cfg.environment,endpoint:cfg.mcpEndpoint,
+    updatedAt:new Date().toISOString(),allowedTools,contracts:{gc,mgc},snapshots:{gc:gcSnapshot,mgc:mgcSnapshot},
+    dom:summarizeDom(dom,gc),historyBars:candles.length,candles:candles.slice(-240),intervalKey:interval,analysis,
+    quoteObservedAt:gcSnapshot?.observedAt??null,quoteAgeSeconds:Number.isFinite(observed)?Math.max(0,Math.floor((Date.now()-observed)/1000)):null,
+    executionEnabled:false,warning:!gcSnapshot?.observedAt?'Provider quote timestamp missing; analysis blocked.':candles.length<200?'Insufficient validated completed candles for EMA200.':'Broker snapshot research only. Confirm subscription and data latency; trade alerts remain blocked.'};
+}
+export async function fetchNinjaTraderGoldFeed(accessToken,environment='demo',interval='15m') {
+  return withBrokerClient(accessToken,environment,connector=>queryGoldMarketData(connector,environment,interval));
 }
