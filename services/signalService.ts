@@ -1,6 +1,7 @@
 import { fetchEconomicCalendar } from '../economicCalendar.js';
 import {
   AssetSymbol,
+  BacktestMarket,
   BacktestResponse,
   EconomicCalendarResponse,
   GoldEventReactionResponse,
@@ -98,7 +99,7 @@ export async function fetchGoldNewsAlerts(force = false): Promise<NewsAlertsResp
 }
 
 export async function runBacktest(params: {
-  asset: AssetSymbol;
+  market: BacktestMarket;
   interval: string;
   bars: number;
   rrTarget: number;
@@ -107,7 +108,7 @@ export async function runBacktest(params: {
   riskPerTradePct: number;
 }): Promise<BacktestResponse> {
   const query = new URLSearchParams({
-    asset: params.asset,
+    market: params.market,
     interval: params.interval,
     bars: String(params.bars),
     rrTarget: String(params.rrTarget),
@@ -116,7 +117,7 @@ export async function runBacktest(params: {
     riskPct: String(params.riskPerTradePct),
   });
   const api = await tryApiJson<BacktestResponse>(`/api/signals/backtest?${query.toString()}`);
-  if (api) return api;
+  if (api?.market === params.market) return api;
   return runBacktestComparison(params);
 }
 
@@ -168,3 +169,4 @@ export async function fetchNinjaTraderGoldFeed(interval = '15m'): Promise<NinjaT
   if (!contentType.includes('application/json')) return null;
   return resp.json();
 }
+

@@ -396,8 +396,13 @@ export interface BacktestStrategyResult {
   recentTrades: BacktestTrade[];
 }
 
+export type BacktestMarket = 'GC_FUTURES' | 'PAXG_PROXY';
+
 export interface BacktestResponse {
-  asset: AssetSymbol;
+  asset: 'GC=F' | 'PAXGUSDT';
+  market: BacktestMarket;
+  historyNote: string;
+  historyQuality: { rawBars: number; validHourlyOrNativeBars: number; invalidBars: number; emptyBars: number; irregularBars: number; snapshotRows: number; notClosed: number; duplicateBars: number; partial4hBuckets: number; availableBars: number; requestedBars: number } | null;
   symbolLabel: string;
   dataSource: string;
   interval: string;
@@ -620,3 +625,4 @@ export interface AppBuildInfo {
 declare global {
   const __APP_BUILD__: AppBuildInfo;
 }
+

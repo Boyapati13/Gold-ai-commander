@@ -74,3 +74,8 @@ with the official source.
 `npm test` exercises confirmation, stale/missing data rejection, alert
 transitions, calendar parsing and time zone conversion using deterministic
 fixtures. It does not certify performance or live delivery.
+
+
+## Historical futures strategy research
+
+The Backtester defaults to public Yahoo Finance COMEX `GC=F` historical OHLCV, with an explicit optional `PAXG_PROXY` market. The `market=GC_FUTURES` API never silently falls back to crypto proxy data. The feed requests 60 days for 5/15-minute bars, two years for hourly and UTC-aggregated 4-hour bars, and ten years for daily bars, subject to provider availability. Invalid/empty rows, appended quote snapshots and bars not complete as of the delayed feed timestamp are excluded; irregular historical session bars are retained. Session-short 4-hour buckets are reported. Yahoo is a rolling futures research series, not verified fixed-expiry broker tick/bid/ask data or a roll-adjusted dataset. Backtesting uses simplified fractional risk sizing and closed-trade drawdown, not exchange contract or prop-firm evaluation simulation; stop gaps use the worse next available opening price. For execution research, obtain entitled fixed-expiry GC/MGC data and spreads/commissions from your broker. No live orders are placed.

@@ -313,7 +313,10 @@ app.get('/api/news/calendar', async (req, res) => {
 
 app.get('/api/signals/backtest', async (req, res) => {
   try {
+    const market = req.query.market ?? 'GC_FUTURES';
+    if (!['GC_FUTURES', 'PAXG_PROXY'].includes(market)) return res.status(400).json({ error: 'Unsupported market' });
     const interval = typeof req.query.interval === 'string' ? req.query.interval : '4h';
+    if (!['5m', '15m', '1h', '4h', '1d'].includes(interval)) return res.status(400).json({ error: 'Unsupported interval' });
     const bars = Number(req.query.bars) || 1500;
     const rrTarget = Number(req.query.rrTarget) || 2.5;
     const feeRaw = req.query.feePct;
@@ -322,7 +325,7 @@ app.get('/api/signals/backtest', async (req, res) => {
     const riskPerTradePct = Math.max(0.25, Math.min(3.0, Number(req.query.riskPct) || 1.0));
 
     const data = await runBacktestComparison({
-      asset: 'XAUUSD',
+      market,
       interval,
       bars,
       rrTarget,
@@ -406,3 +409,4 @@ app.listen(port, '0.0.0.0', () => {
   if (stopMonitor) console.log('Optional Telegram signal/news monitor enabled');
   console.log(`Aurum Gold Desk server running on port ${port}`);
 });
+

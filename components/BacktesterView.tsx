@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Play, TrendingDown, TrendingUp } from 'lucide-react';
 import { runBacktest } from '../services/signalService';
-import { BacktestResponse, BacktestStrategyResult } from '../types';
+import { BacktestMarket, BacktestResponse, BacktestStrategyResult } from '../types';
 
 const INTERVALS = [
+  { id: '5m', label: '5m' },
   { id: '15m', label: '15m' },
   { id: '1h', label: '1H' },
   { id: '4h', label: '4H' },
@@ -13,13 +14,15 @@ const INTERVALS = [
 const BAR_OPTIONS = [
   { value: 1000, label: '1,000 bars' },
   { value: 2000, label: '2,000 bars' },
-  { value: 3000, label: '3,000 bars (Max)' },
+  { value: 3000, label: '3,000 bars' },
+  { value: 5000, label: '5,000 bars (futures)' },
+  { value: 15000, label: 'All available up to 15,000 (futures)' },
 ];
 
 const RR_OPTIONS = [1.5, 2.0, 2.5, 3.0, 3.5];
 
 function verdictStyle(verdict: string): string {
-  if (verdict.startsWith('Confirmed')) return 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35';
+  if (verdict === 'Both historical splits positive') return 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35';
   if (verdict === 'OOS Positive') return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25';
   if (verdict.startsWith('Mixed')) return 'text-slate-300 bg-white/[0.05] border-white/[0.1]';
   if (verdict.startsWith('Low Sample')) return 'text-amber-300 bg-amber-500/10 border-amber-500/25';
@@ -86,17 +89,18 @@ const EquityChart: React.FC<{ result: BacktestStrategyResult }> = ({ result }) =
       </svg>
       <div className="mt-1 flex justify-between font-mono text-[11px] text-slate-500 tabular-nums">
         <span>Peak/Base: ${startEq.toLocaleString()}</span>
-        <span>Max Drawdown: -{result.maxDrawdownPct}%</span>
+        <span>Closed-trade DD: -{result.maxDrawdownPct}%</span>
       </div>
     </div>
   );
 };
 
 const BacktesterView: React.FC = () => {
+  const [market, setMarket] = useState<BacktestMarket>('GC_FUTURES');
   const [interval, setIntervalValue] = useState<string>('4h');
   const [bars, setBars] = useState<number>(3000);
   const [rrTarget, setRrTarget] = useState<number>(2.5);
-  const [feePct, setFeePct] = useState<number>(0.03);
+  const [feePct, setFeePct] = useState<number>(0.08);
   const [allowShorts, setAllowShorts] = useState<boolean>(true);
   const [riskPct, setRiskPct] = useState<number>(1.0);
 
@@ -108,9 +112,10 @@ const BacktesterView: React.FC = () => {
   const execute = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    setData(null);
     try {
       const res = await runBacktest({
-        asset: 'XAUUSD',
+        market,
         interval,
         bars,
         rrTarget,
@@ -125,7 +130,7 @@ const BacktesterView: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [interval, bars, rrTarget, feePct, allowShorts, riskPct]);
+  }, [market, interval, bars, rrTarget, feePct, allowShorts, riskPct]);
 
   useEffect(() => {
     execute();
@@ -145,7 +150,7 @@ const BacktesterView: React.FC = () => {
             Historical Strategy Backtester
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Zero-lookahead test across live Binance OHLCV history. Next-bar open fills, conservative SL-first ordering, and round-trip fee deduction.
+            Historical strategy research on closed COMEX gold futures bars, or a separately selected PAXG proxy. Next-bar entries, gap-aware stops and cost deduction.
           </p>
         </div>
 
@@ -163,17 +168,16 @@ const BacktesterView: React.FC = () => {
       {/* Controls Bar */}
       <section className="grid grid-cols-1 gap-4 rounded-xl border border-white/[0.08] bg-[#11161d] p-5 sm:grid-cols-2 lg:grid-cols-6">
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-400">Asset</label>
-          <div className="rounded-lg border border-white/[0.08] bg-[#0b0e12] p-1">
-            <div className="w-full rounded-md bg-[#1a1f28] py-1.5 text-center text-xs font-semibold text-gold-400">
-              Gold · XAU/USD
-            </div>
-          </div>
+          <label htmlFor="bt-market" className="text-xs font-medium text-slate-400">Historical market</label>
+          <select id="bt-market" value={market} disabled={isLoading} onChange={(e) => { const next = e.target.value as BacktestMarket; setMarket(next); setData(null); if (next === 'PAXG_PROXY') setBars(b => Math.min(b, 3000)); }} className="w-full rounded-lg border border-white/[0.08] bg-[#0b0e12] px-3 py-2 text-xs text-slate-100">
+            <option value="GC_FUTURES">COMEX Gold Futures · GC=F</option>
+            <option value="PAXG_PROXY">PAXGUSDT · Gold proxy</option>
+          </select>
         </div>
 
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-slate-400">Timeframe</label>
-          <div className="grid grid-cols-4 gap-1 rounded-lg border border-white/[0.08] bg-[#0b0e12] p-1">
+          <div className="grid grid-cols-5 gap-1 rounded-lg border border-white/[0.08] bg-[#0b0e12] p-1">
             {INTERVALS.map((iv) => (
               <button
                 key={iv.id}
@@ -199,7 +203,7 @@ const BacktesterView: React.FC = () => {
             onChange={(e) => setBars(Number(e.target.value))}
             className="w-full rounded-lg border border-white/[0.08] bg-[#0b0e12] px-3 py-2 text-xs text-slate-100 focus:border-gold-500 focus:outline-none"
           >
-            {BAR_OPTIONS.map((o) => (
+            {BAR_OPTIONS.filter(o => market === 'GC_FUTURES' || o.value <= 3000).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
@@ -274,6 +278,11 @@ const BacktesterView: React.FC = () => {
 
       {data && winner && (
         <>
+          <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-slate-300 space-y-1">
+            <div className="font-semibold text-gold-400">{data.dataSource}</div>
+            <div>{data.historyNote}</div>
+            {data.historyQuality && <div>Feed: {data.historyQuality.availableBars.toLocaleString()} completed bars available · {data.historyQuality.emptyBars} empty and {data.historyQuality.invalidBars} malformed rows excluded · {data.historyQuality.partial4hBuckets} session-short/incomplete 4H buckets in fetched history.</div>}
+          </div>
           {/* Summary KPI Row */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-white/[0.08] bg-[#11161d] p-5">
@@ -475,7 +484,7 @@ const BacktesterView: React.FC = () => {
               </div>
 
               <p className="text-[11px] leading-relaxed text-slate-500">
-                Historical simulation note: Past performance does not guarantee future results. Entry fills use next-bar open price, stop-loss assumes worst-case priority on ambiguous candles, and {data.assumptions.feePctRoundTrip}% round-trip fee/slippage is deducted per trade. Live macro news/funding overlays are not retroactively included.
+                Historical simulation note: Past performance does not guarantee future results. Entry fills use next-bar open price, stop-loss assumes worst-case priority on ambiguous candles and gaps fill at the worse open. Drawdown is closed-trade equity only; futures roll and integer contract sizing are not modelled. {data.assumptions.feePctRoundTrip}% round-trip fee/slippage estimated cost is deducted per trade. Live macro news/funding overlays are not retroactively included.
               </p>
             </section>
           )}
@@ -486,3 +495,4 @@ const BacktesterView: React.FC = () => {
 };
 
 export default BacktesterView;
+

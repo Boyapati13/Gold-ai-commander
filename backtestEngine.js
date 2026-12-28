@@ -1,3 +1,5 @@
+import { fetchHistoricalFuturesCandles } from './historicalFutures.js';
+
 // Zero-lookahead historical strategy backtesting engine
 // Compares classic textbook methodologies, Box Theory (Darvas / Donchian / VCP),
 // trend systems, mean reversion, and the app's live confluence engine.
@@ -5,6 +7,7 @@
 // Entries fill strictly on the NEXT bar open; ambiguous bars assume Stop Loss hit FIRST.
 
 const INTERVAL_MS = {
+  '5m': 5 * 60 * 1000,
   '15m': 15 * 60 * 1000,
   '1h': 60 * 60 * 1000,
   '4h': 4 * 60 * 60 * 1000,
@@ -617,7 +620,8 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
       const hitTP = position.tp !== null && (isLong ? bar.high >= position.tp : bar.low <= position.tp);
 
       if (hitSL) {
-        closePosition(position.stop, i, 'Stop Loss');
+        const stopFill = isLong ? Math.min(position.stop, bar.open) : Math.max(position.stop, bar.open);
+        closePosition(stopFill, i, stopFill !== position.stop ? 'Gap Stop Loss' : 'Stop Loss');
       } else if (hitTP) {
         closePosition(position.tp, i, 'Take Profit');
       } else {
@@ -849,6 +853,7 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
 }
 
 export async function runBacktestComparison({
+  market = 'GC_FUTURES',
   interval = '1d',
   bars = 3000,
   rrTarget = 2.5,
@@ -856,14 +861,18 @@ export async function runBacktestComparison({
   allowShorts = true,
   riskPerTradePct = 1.0,
 } = {}) {
-  const normAsset = 'XAUUSD';
-  const normInterval = INTERVAL_MS[interval] ? interval : '1d';
+  if (!['GC_FUTURES', 'PAXG_PROXY'].includes(market)) throw new Error('Unsupported backtest market');
+  if (!INTERVAL_MS[interval]) throw new Error('Unsupported backtest interval');
+  const isFutures = market === 'GC_FUTURES';
+  const normAsset = isFutures ? 'GC=F' : 'PAXGUSDT';
+  const normInterval = interval;
   const resolvedFee =
     typeof feePctRoundTrip === 'number' && !Number.isNaN(feePctRoundTrip)
       ? Math.max(0, Math.min(0.5, feePctRoundTrip))
       : 0.03;
 
-  const candles = await fetchHistoricalCandles(normAsset, normInterval, bars);
+  const futuresHistory = isFutures ? await fetchHistoricalFuturesCandles(normInterval, bars) : null;
+  const candles = futuresHistory ? futuresHistory.candles : await fetchHistoricalCandles(normAsset, normInterval, bars);
   if (!candles || candles.length < 240) {
     throw new Error(`Insufficient historical candles for ${normAsset} (${normInterval}).`);
   }
@@ -891,7 +900,7 @@ export async function runBacktestComparison({
     let verdict = 'Negative Expectancy';
     if (full.totalTrades < 10) verdict = 'Low Sample (<10)';
     else if (full.profitFactor >= 1.5 && is.profitFactor > 1.0 && oos.profitFactor > 1.0 && full.maxDrawdownPct <= 20) {
-      verdict = 'Confirmed (IS + OOS)';
+      verdict = 'Both historical splits positive';
     } else if (full.profitFactor >= 1.2 && full.expectancyR > 0 && oos.profitFactor >= 1.0) {
       verdict = 'OOS Positive';
     } else if (full.profitFactor >= 1.0) {
@@ -940,8 +949,11 @@ export async function runBacktestComparison({
 
   return {
     asset: normAsset,
-    symbolLabel: 'XAU/USD',
-    dataSource: 'Binance PAXGUSDT Historical OHLCV (Gold Proxy)',
+    market,
+    symbolLabel: isFutures ? 'COMEX Gold Futures (GC=F)' : 'PAXGUSDT gold proxy',
+    dataSource: isFutures ? 'Yahoo Finance COMEX GC=F rolling futures OHLCV (public research feed)' : 'Binance PAXGUSDT Historical OHLCV (Gold Proxy)',
+    historyQuality: futuresHistory?.quality ?? null,
+    historyNote: isFutures ? 'Rolling GC=F, not a fixed-expiry GC/MGC contract. Roll gaps, missing/session-short bars and delayed data may affect results; 4H uses UTC buckets of completed hourly bars. Research sizing is fractional, not integer futures contracts.' : 'PAXGUSDT is a 24/7 gold proxy, not COMEX futures or broker XAUUSD.',
     interval: normInterval,
     totalBarsFetched: candles.length,
     barsTested: candles.length - startIdx,
@@ -950,7 +962,7 @@ export async function runBacktestComparison({
     testEnd: new Date(candles[candles.length - 1].time).toISOString(),
     assumptions: {
       entryModel: 'Next-bar Open (zero lookahead)',
-      conflictRule: 'Conservative (Stop Loss assumed before Take Profit)',
+      conflictRule: 'Stop first on ambiguous candles; gap-through stop filled at worse open. Drawdown uses closed-trade equity.',
       riskPerTradePct,
       feePctRoundTrip: resolvedFee,
       rrTarget,
@@ -961,3 +973,4 @@ export async function runBacktestComparison({
     results: ranked,
   };
 }
+

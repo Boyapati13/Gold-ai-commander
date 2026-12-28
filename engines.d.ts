@@ -12,9 +12,9 @@ declare module './signalEngine.js' {
 }
 
 declare module './backtestEngine.js' {
-  import type { BacktestResponse } from './types';
+  import type { BacktestMarket, BacktestResponse } from './types';
   export function runBacktestComparison(params: {
-    asset?: string;
+    market?: BacktestMarket;
     interval?: string;
     bars?: number;
     rrTarget?: number;
@@ -70,3 +70,4 @@ declare module './research/event-reactions.js' {
   import type { GoldEventReactionResponse } from './types';
   export function computeLiveGoldEventReactions(lookbackDays?: number): Promise<GoldEventReactionResponse>;
 }
+
