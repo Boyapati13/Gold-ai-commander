@@ -9,7 +9,7 @@ class ComexHistoryTests(unittest.TestCase):
         self.assertEqual(parse_comex_history(p,"15m",4000),([101,101],[1800000,2700000]))
     def test_short_session_bucket(self):
         p=self.make([3600,7200,10800,14400],15500)
-        self.assertEqual(parse_comex_history(p,"4h",18000),([101],[14400000]))
+        self.assertEqual(parse_comex_history(p,"4h",18000),([],[]))
     def test_reject_proxy_or_missing_timestamp(self):
         with self.assertRaises(ValueError):
             parse_comex_history(self.make([900],1800,"PAXGUSDT"),"15m",2000)

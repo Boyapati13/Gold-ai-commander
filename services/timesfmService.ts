@@ -1,4 +1,5 @@
 import { TimesFmBacktestResponse, TimesFmForecastResponse } from '../types';
+import { validForecast, validBacktest } from '../utils/timesfmValidation.js';
 
 export const DEFAULT_TIMESFM_FEED_URL =
   'https://raw.githubusercontent.com/Boyapati13/Gold-ai-commander/timesfm-data/forecast.json';
@@ -28,31 +29,8 @@ export function saveTimesFmEndpoint(url: string): string {
   return clean;
 }
 
-function isValidForecastPayload(data: unknown): data is TimesFmForecastResponse {
-  if (!data || typeof data !== 'object') return false;
-  const obj = data as Partial<TimesFmForecastResponse>;
-  return (
-    obj.asset === 'GC=F' && obj.marketSource === 'COMEX_PUBLIC' && obj.horizonMode === 'trading-bars' &&
-    typeof obj.updatedAt === 'string' &&
-    typeof obj.model === 'string' &&
-    !!obj.timeframes &&
-    typeof obj.timeframes === 'object' &&
-    Object.keys(obj.timeframes).length > 0
-  );
-}
-
-function isValidBacktestPayload(data: unknown): data is TimesFmBacktestResponse {
-  if (!data || typeof data !== 'object') return false;
-  const obj = data as Partial<TimesFmBacktestResponse>;
-  return (
-    obj.asset === 'GC=F' && obj.marketSource === 'COMEX_PUBLIC' &&
-    typeof obj.updatedAt === 'string' &&
-    typeof obj.model === 'string' &&
-    !!obj.timeframes &&
-    typeof obj.timeframes === 'object' &&
-    Object.keys(obj.timeframes).length > 0
-  );
-}
+function isValidForecastPayload(data: unknown): data is TimesFmForecastResponse { return validForecast(data); }
+function isValidBacktestPayload(data: unknown): data is TimesFmBacktestResponse { return validBacktest(data); }
 
 export async function fetchTimesFmForecast(
   endpointUrl?: string
@@ -63,12 +41,12 @@ export async function fetchTimesFmForecast(
 
   const res = await fetch(cacheBustUrl, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json' }, cache:'no-store', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(15000),
   });
 
   if (res.status === 404) {
     throw new Error(
-      'TIMESFM_NOT_PUBLISHED: No forecast feed found yet. Run "Run TimesFM 2.5 Gold Forecast" in GitHub Actions once to generate live forecasts.'
+      'TIMESFM_NOT_PUBLISHED: No forecast feed found yet. The scheduled research forecast has not been published.'
     );
   }
 
@@ -89,12 +67,12 @@ export async function fetchTimesFmBacktest(
   const sep = url.includes('?') ? '&' : '?';
   const res = await fetch(`${url}${sep}_t=${Date.now()}`, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json' }, cache:'no-store', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(15000),
   });
 
   if (res.status === 404) {
     throw new Error(
-      'BACKTEST_NOT_PUBLISHED: No TimesFM backtest report found yet. Run "Run TimesFM 2.5 Walk-Forward Backtest" in GitHub Actions.'
+      'BACKTEST_NOT_PUBLISHED: No TimesFM backtest report found yet. The scheduled research report has not been published.'
     );
   }
 

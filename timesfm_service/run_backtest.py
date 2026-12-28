@@ -1,239 +1,72 @@
-"""Zero-leakage walk-forward backtester for Boyapati13/timesfm (TimesFM 2.5 200M) on COMEX GC=F.
-
-At each rolling window step t, feeds strictly past closed candles [t-context:t] into TimesFM 2.5,
-evaluates predicted q50 direction & q10..q90 band coverage against realized price at t+horizon,
-and simulates a simple directional trade (after round-trip fees) vs Buy & Hold.
-"""
-
+"""Chronological non-overlapping research test: next-open entry, close exit, explicit costs and baselines."""
 from __future__ import annotations
-
-import argparse
-import json
-import sys
-from datetime import datetime, timezone
+import argparse,json,math,sys
+from datetime import datetime,timezone
 from pathlib import Path
-from typing import Any
-
 import numpy as np
+from run_forecast import load_timesfm_model, fetch_bars, source_meta, MODEL_ID, SOURCE_REPO, iso
+from forecast_policy import INTERVAL_CONFIG, FEE_PCT, POLICY_VERSION, assess, quantiles, interval_score
 
-from run_forecast import load_timesfm_model
-from comex_history import fetch_comex_closes
+DEFAULT_WINDOWS=60
 
-BACKTEST_CONFIGS: dict[str, dict[str, Any]] = {
-    "1h": {
-        "label": "1H",
-        "context_bars": 256,
-        "horizon": 8,
-        "windows": 24,  # ~192 hours (~8 days) of non-overlapping out-of-sample steps
-        "threshold_pct": 0.20,
-    },
-    "4h": {
-        "label": "4H",
-        "context_bars": 256,
-        "horizon": 6,
-        "windows": 24,  # ~144 4H bars (~24 days) of non-overlapping out-of-sample steps
-        "threshold_pct": 0.35,
-    },
-}
+def load_windows(interval,source='public',windows=DEFAULT_WINDOWS,context=None):
+    cfg=INTERVAL_CONFIG[interval];context=context or cfg['context_bars'];horizon=cfg['horizon']
+    bars=fetch_bars(source,interval,context+windows*horizon)
+    return bars,context,horizon
 
+def windows_for(bars,context,horizon,windows):
+    if len(bars)<context+windows*horizon or any(a['end']>b['start'] for a,b in zip(bars,bars[1:])):raise ValueError('Insufficient or unordered test history')
+    start=len(bars)-windows*horizon
+    return list(range(start,len(bars),horizon))
 
-def backtest_interval(
-    interval_key: str,
-    model: Any,
-    fee_pct_round_trip: float = 0.08,
-    batch_size: int = 1,
-) -> dict[str, Any]:
-    cfg = BACKTEST_CONFIGS[interval_key]
-    context = int(cfg["context_bars"])
-    horizon = int(cfg["horizon"])
-    requested_windows = int(cfg["windows"])
-    threshold_pct = float(cfg["threshold_pct"])
+def backtest_interval(interval_key,model,fee_pct_round_trip=FEE_PCT,batch_size=4,*,source='public',windows=DEFAULT_WINDOWS,bars=None,context=None,version='2.5',covariates=None):
+    cfg=INTERVAL_CONFIG[interval_key];context=context or cfg['context_bars'];horizon=cfg['horizon']
+    if not isinstance(windows,int) or windows<5 or windows>500 or not math.isfinite(fee_pct_round_trip) or fee_pct_round_trip<0 or fee_pct_round_trip>=100:raise ValueError('Invalid test configuration')
+    if bars is None:bars,_,_=load_windows(interval_key,source,windows,context)
+    cuts=windows_for(bars,context,horizon,windows);closes=np.asarray([b['close'] for b in bars],dtype=np.float64)
+    inputs=[closes[cut-context:cut].astype(np.float32) for cut in cuts]
+    predictions=[]
+    for b in range(0,len(inputs),batch_size):
+        batch=inputs[b:b+batch_size]
+        if version=='3.0':
+            args={'contexts':batch,'horizon':horizon,'return_quantiles':True,'use_symmetric_averaging':False}
+            if covariates is not None:args['past_only_covariates']=[covariates[:,cut-context:cut] for cut in cuts[b:b+batch_size]]
+            results=list(model.predict_batch(**args));p=[o.forecast for o in results];q=[o.quantiles for o in results]
+        else:p,q=model.forecast(horizon=horizon,inputs=batch)
+        if len(p)!=len(batch) or len(q)!=len(batch):raise ValueError('Missing model output')
+        predictions.extend(quantiles(a,b,horizon,version) for a,b in zip(p,q))
+    equity=peak=10000.;max_dd=gross_profit=gross_loss=0.;wins=losses=trades=correct=dir_total=band_hits=0
+    errors=[];baseline_errors=[];pct_errors=[];scores=[];momentum_hits=momentum_total=0;samples=[];thresholds=[]
+    curve=[{'time':iso(bars[cuts[0]-1]['end']),'equity':equity}]
+    for cut,(_,lo,med,hi) in zip(cuts,predictions):
+        anchor=float(closes[cut-1]);actual=float(closes[cut+horizon-1]);entry=float(bars[cut]['open'])
+        if not math.isfinite(entry) or entry<=0:raise ValueError('Invalid next opening price')
+        low,median,high=float(lo[-1]),float(med[-1]),float(hi[-1]);policy=assess(closes[cut-context:cut],low,median,high,horizon,fee_pct_round_trip);thresholds.append(policy['thresholdPct'])
+        predicted=100*(median/anchor-1);realized=100*(actual/anchor-1);execution_return=100*(actual/entry-1)
+        error=abs(median-actual);errors.append(error);baseline_errors.append(abs(anchor-actual));pct_errors.append(100*error/actual);scores.append(interval_score(actual,low,high));in_band=low<=actual<=high;band_hits+=in_band
+        if realized!=0 and predicted!=0:dir_total+=1;correct+=int(np.sign(predicted)==np.sign(realized))
+        prior=anchor-float(closes[cut-1-horizon]);
+        if realized!=0 and prior!=0:momentum_total+=1;momentum_hits+=int(np.sign(prior)==np.sign(realized))
+        signal={'BULLISH':'LONG','BEARISH':'SHORT','NEUTRAL':'SKIP'}[policy['bias']];ret=0.
+        if signal!='SKIP':
+            ret=(execution_return if signal=='LONG' else -execution_return)-fee_pct_round_trip;trades+=1;pnl=equity*ret/100;equity+=pnl
+            if pnl>0:wins+=1;gross_profit+=pnl
+            else:losses+=1;gross_loss+=abs(pnl)
+        peak=max(peak,equity);max_dd=max(max_dd,100*(peak-equity)/peak);exit_time=iso(bars[cut+horizon-1]['end']);curve.append({'time':exit_time,'equity':round(equity,2)})
+        samples.append({'forecastOrigin':iso(bars[cut-1]['end']),'entryTime':iso(bars[cut]['start']),'exitTime':exit_time,'entryPrice':round(entry,2),'forecastAnchor':round(anchor,2),'predQ50':round(median,2),'predQ10':round(low,2),'predQ90':round(high,2),'actualExit':round(actual,2),'predMovePct':round(predicted,3),'actualMovePct':round(realized,3),'signal':signal,'tradeRetPct':round(ret,3),'inBand':in_band})
+    mae=float(np.mean(errors));naive=float(np.mean(baseline_errors));hold=100*(float(closes[cuts[-1]+horizon-1])/float(bars[cuts[0]]['open'])-1)-fee_pct_round_trip
+    return {'intervalKey':interval_key,'interval':cfg['label'],'contextBars':context,'horizonBars':horizon,'windows':windows,'thresholdPct':round(float(np.mean(thresholds)),3),'feePctRoundTrip':fee_pct_round_trip,'directionalHitRatePct':round(100*correct/dir_total,1) if dir_total else 0,'directionalSampleCount':dir_total,'momentumDirectionalHitRatePct':round(100*momentum_hits/momentum_total,1) if momentum_total else None,'bandCoveragePct':round(100*band_hits/windows,1),'meanIntervalScore':round(float(np.mean(scores)),3),'maeUsd':round(mae,3),'naiveMaeUsd':round(naive,3),'maeSkillVsLastClosePct':round(100*(1-mae/naive),2) if naive else None,'mapePct':round(float(np.mean(pct_errors)),3),'tradesTaken':trades,'wins':wins,'losses':losses,'winRatePct':round(100*wins/trades,1) if trades else 0,'profitFactor':round(gross_profit/gross_loss,2) if gross_loss>0 else None,'netReturnPct':round(100*(equity/10000-1),2),'buyHoldReturnPct':round(hold,2),'maxDrawdownPct':round(max_dd,2),'startTime':samples[0]['entryTime'],'endTime':samples[-1]['exitTime'],'equityCurve':curve,'windowsDetail':samples,'validationStatus':'RESEARCH_ONLY'}
 
-    needed = context + requested_windows * horizon + 10
-    closes, timestamps_ms = fetch_comex_closes(interval_key, limit=needed)
+METHODOLOGY='Non-overlapping chronological windows; same horizon as forecast; next-bar open to horizon close, percentage round-trip costs. Last-close and momentum baselines. Rolling public data may span contract rolls; no order-book spread, latency, prop rule simulation or intrabar drawdown. Not an executable strategy.'
 
-    # Build non-overlapping out-of-sample cut indices ending strictly before the final candle
-    max_windows = (len(closes) - context) // horizon
-    num_windows = min(requested_windows, max_windows)
-    if num_windows < 5:
-        raise RuntimeError(f"Not enough windows to backtest {interval_key} (got {num_windows}).")
+def main():
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',default='backtest.json');parser.add_argument('--intervals',default='15m,1h,4h');parser.add_argument('--source',choices=['public','tauric'],default='public');parser.add_argument('--fee',type=float,default=FEE_PCT);parser.add_argument('--windows',type=int,default=DEFAULT_WINDOWS);args=parser.parse_args()
+    keys=list(dict.fromkeys(s.strip() for s in args.intervals.split(',') if s.strip()));
+    if not keys or any(k not in INTERVAL_CONFIG for k in keys):parser.error('Unsupported interval')
+    if not 5<=args.windows<=500:parser.error('Windows must be in [5, 500]')
+    if args.source=='tauric' and args.output=='backtest.json':parser.error('Choose an explicit private output path; do not publish licensed data')
+    model=load_timesfm_model();results={k:backtest_interval(k,model,args.fee,source=args.source,windows=args.windows) for k in keys}
+    payload={'updatedAt':datetime.now(timezone.utc).isoformat(),**source_meta(args.source),'model':MODEL_ID,'sourceRepo':SOURCE_REPO,'policyVersion':POLICY_VERSION,'executionEligible':False,'methodology':METHODOLOGY,'timeframes':results}
+    output=Path(args.output);output.parent.mkdir(parents=True,exist_ok=True);output.write_text(json.dumps(payload,allow_nan=False,indent=2),encoding='utf-8');print(f'Wrote research backtest ({args.source})');return 0
 
-    start_cut = len(closes) - num_windows * horizon
-    cut_indices = [start_cut + i * horizon for i in range(num_windows)]
-
-    inputs = [np.asarray(closes[cut - context : cut], dtype=np.float32) for cut in cut_indices]
-
-    # Run TimesFM 2.5 matching per_core_batch_size=1 for maximum CPU compatibility
-    point_all: list[np.ndarray] = []
-    quant_all: list[np.ndarray] = []
-    for b in range(0, len(inputs), batch_size):
-        batch = inputs[b : b + batch_size]
-        p_fc, q_fc = model.forecast(horizon=horizon, inputs=batch)
-        point_all.extend(p_fc)
-        quant_all.extend(q_fc)
-
-    equity = 10000.0
-    peak_equity = equity
-    max_drawdown_pct = 0.0
-    gross_profit = 0.0
-    gross_loss = 0.0
-
-    dir_correct = 0
-    dir_total = 0
-    band_hits = 0
-    abs_errors: list[float] = []
-    pct_errors: list[float] = []
-
-    trades_taken = 0
-    wins = 0
-    losses = 0
-
-    samples: list[dict[str, Any]] = []
-    equity_curve: list[dict[str, Any]] = [
-        {
-            "time": datetime.fromtimestamp(timestamps_ms[cut_indices[0] - 1] / 1000.0, tz=timezone.utc).isoformat(),
-            "equity": round(equity, 2),
-        }
-    ]
-
-    for idx, cut in enumerate(cut_indices):
-        entry_price = float(closes[cut - 1])
-        actual_exit = float(closes[cut + horizon - 1])
-        entry_time = datetime.fromtimestamp(timestamps_ms[cut - 1] / 1000.0, tz=timezone.utc).isoformat()
-        exit_time = datetime.fromtimestamp(timestamps_ms[cut + horizon - 1] / 1000.0, tz=timezone.utc).isoformat()
-
-        q_row = quant_all[idx][horizon - 1]
-        pred_q50 = float(q_row[5]) if len(q_row) >= 10 else float(point_all[idx][horizon - 1])
-        pred_q10 = float(q_row[1]) if len(q_row) >= 10 else pred_q50
-        pred_q90 = float(q_row[9]) if len(q_row) >= 10 else pred_q50
-
-        pred_move_pct = ((pred_q50 - entry_price) / entry_price) * 100.0
-        actual_move_pct = ((actual_exit - entry_price) / entry_price) * 100.0
-
-        err_usd = abs(pred_q50 - actual_exit)
-        abs_errors.append(err_usd)
-        pct_errors.append((err_usd / actual_exit) * 100.0)
-
-        in_band = pred_q10 <= actual_exit <= pred_q90
-        if in_band:
-            band_hits += 1
-
-        if pred_move_pct != 0 and actual_move_pct != 0:
-            dir_total += 1
-            if (pred_move_pct > 0 and actual_move_pct > 0) or (pred_move_pct < 0 and actual_move_pct < 0):
-                dir_correct += 1
-
-        signal = "SKIP"
-        trade_ret_pct = 0.0
-        trade_pnl = 0.0
-
-        if pred_move_pct >= threshold_pct:
-            signal = "LONG"
-            trade_ret_pct = actual_move_pct - fee_pct_round_trip
-        elif pred_move_pct <= -threshold_pct:
-            signal = "SHORT"
-            trade_ret_pct = (-actual_move_pct) - fee_pct_round_trip
-
-        if signal != "SKIP":
-            trades_taken += 1
-            trade_pnl = equity * (trade_ret_pct / 100.0)
-            equity += trade_pnl
-            if trade_pnl > 0:
-                wins += 1
-                gross_profit += trade_pnl
-            else:
-                losses += 1
-                gross_loss += abs(trade_pnl)
-
-        if equity > peak_equity:
-            peak_equity = equity
-        dd_pct = ((peak_equity - equity) / peak_equity) * 100.0
-        if dd_pct > max_drawdown_pct:
-            max_drawdown_pct = dd_pct
-
-        equity_curve.append({"time": exit_time, "equity": round(equity, 2)})
-
-        samples.append(
-            {
-                "entryTime": entry_time,
-                "exitTime": exit_time,
-                "entryPrice": round(entry_price, 2),
-                "predQ50": round(pred_q50, 2),
-                "predQ10": round(pred_q10, 2),
-                "predQ90": round(pred_q90, 2),
-                "actualExit": round(actual_exit, 2),
-                "predMovePct": round(pred_move_pct, 3),
-                "actualMovePct": round(actual_move_pct, 3),
-                "signal": signal,
-                "tradeRetPct": round(trade_ret_pct, 3),
-                "inBand": in_band,
-            }
-        )
-
-    first_price = float(closes[cut_indices[0] - 1])
-    last_price = float(closes[cut_indices[-1] + horizon - 1])
-    buy_hold_pct = ((last_price - first_price) / first_price) * 100.0
-    net_return_pct = ((equity - 10000.0) / 10000.0) * 100.0
-    profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else (99.0 if gross_profit > 0 else 0.0)
-
-    return {
-        "intervalKey": interval_key,
-        "interval": cfg["label"],
-        "contextBars": context,
-        "horizonBars": horizon,
-        "windows": num_windows,
-        "thresholdPct": threshold_pct,
-        "feePctRoundTrip": fee_pct_round_trip,
-        "directionalHitRatePct": round((dir_correct / dir_total) * 100.0, 1) if dir_total else 0.0,
-        "bandCoveragePct": round((band_hits / num_windows) * 100.0, 1),
-        "maeUsd": round(float(np.mean(abs_errors)), 2),
-        "mapePct": round(float(np.mean(pct_errors)), 3),
-        "tradesTaken": trades_taken,
-        "wins": wins,
-        "losses": losses,
-        "winRatePct": round((wins / trades_taken) * 100.0, 1) if trades_taken else 0.0,
-        "profitFactor": round(profit_factor, 2),
-        "netReturnPct": round(net_return_pct, 2),
-        "buyHoldReturnPct": round(buy_hold_pct, 2),
-        "maxDrawdownPct": round(max_drawdown_pct, 2),
-        "startTime": samples[0]["entryTime"],
-        "endTime": samples[-1]["exitTime"],
-        "equityCurve": equity_curve,
-        "windowsDetail": samples,
-    }
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Walk-forward backtest TimesFM 2.5 on COMEX GC=F.")
-    parser.add_argument("--output", default="backtest.json", help="Output JSON path.")
-    parser.add_argument("--intervals", default="1h,4h", help="Comma-separated intervals (1h,4h).")
-    parser.add_argument("--fee", type=float, default=0.08, help="Round-trip fee percent.")
-    args = parser.parse_args()
-
-    keys = [s.strip() for s in args.intervals.split(",") if s.strip() in BACKTEST_CONFIGS]
-    if not keys:
-        raise ValueError("No valid intervals provided (supported: 1h, 4h).")
-
-    model = load_timesfm_model(max_context=512, max_horizon=32)
-    results = {k: backtest_interval(k, model, fee_pct_round_trip=args.fee) for k in keys}
-
-    payload = {
-        "updatedAt": datetime.now(timezone.utc).isoformat(),
-        "asset": "GC=F",
-        "marketSource": "COMEX_PUBLIC",
-        "symbolLabel": "COMEX GC=F (delayed rolling futures research)",
-        "model": "google/timesfm-2.5-200m-pytorch",
-        "sourceRepo": "https://github.com/Boyapati13/timesfm",
-        "methodology": "Non-overlapping close-to-close research windows on completed rolling futures bars (simplified percentage fees). Not executable contract returns or prop-firm simulation.",
-        "timeframes": results,
-    }
-    out_path = Path(args.output)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"Wrote TimesFM 2.5 backtest JSON to {out_path} ({', '.join(results.keys())})")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-
+if __name__=='__main__':sys.exit(main())

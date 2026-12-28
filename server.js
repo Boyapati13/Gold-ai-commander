@@ -31,6 +31,8 @@ import {
   saveNinjaTraderSession,
 } from './research/ninjatrader-oauth.js';
 import { readMassiveConfig, authorizedMassiveFeed, createMassiveFeed } from './research/massive-futures.js';
+import { readTauricConfig, authorizedTauric, createTauricResearch } from './research/tauric-research.js';
+import { validForecast, forecastFresh } from './utils/timesfmValidation.js';
 import { computeLiveGoldEventReactions } from './research/event-reactions.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -81,6 +83,47 @@ app.get('/api/market-feed', allowMarketFeedOrigin, async (req, res) => {
   } catch {
     return res.status(502).json({status:'unavailable'});
   }
+});
+
+// Private research only; neither Tauric nor its forecasts are broker quotes.
+const tauricConfig = readTauricConfig();
+const tauricResearch = tauricConfig ? createTauricResearch(tauricConfig) : null;
+function tauricOrigin(req, res, next) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Vary', 'Origin');
+  const origin=req.headers.origin;
+  if(origin && origin !== `${req.protocol}://${req.get('host')}`) {
+    if(!tauricConfig?.origin || origin!==tauricConfig.origin) return res.sendStatus(403);
+    res.setHeader('Access-Control-Allow-Origin',origin);
+    res.setHeader('Access-Control-Allow-Methods','GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers','Authorization');
+  }
+  next();
+}
+app.options('/api/research/tauric',tauricOrigin,(_req,res)=>res.sendStatus(204));
+app.get('/api/research/tauric',tauricOrigin,async(req,res)=>{
+  if(!tauricResearch)return res.status(503).json({status:'not-configured'});
+  if(!authorizedTauric(req.headers.authorization,tauricConfig))return res.status(401).json({status:'not-authorized'});
+  const interval=req.query.interval||'15m';
+  if(!['15m','1h'].includes(interval))return res.status(400).json({status:'invalid-interval'});
+  try {
+    const research=await tauricResearch(interval);
+    // Optional private Python worker output, never a public feed and never trade-eligible.
+    let forecast=null;
+    if(process.env.TAURIC_FORECAST_FILE && research.bars.length) {
+      try {
+        const filename=process.env.TAURIC_FORECAST_FILE;
+        const stat=await fs.promises.stat(filename);
+        if(!stat.isFile()||stat.size>1_000_000)throw new Error('Invalid forecast file');
+        const result=JSON.parse(await fs.promises.readFile(filename,'utf8'));
+        const frame=result.timeframes?.[interval],last=research.bars.at(-1);
+        if(validForecast(result,'TAURIC_RESEARCH')&&frame&&forecastFresh(result,frame)&&!research.quote.stale&&frame.contract===last.contract&&Date.parse(frame.lastCandleTime)===last.closeTime&&Math.abs(frame.lastClose-last.close)<0.02) {
+          forecast={model:'TimesFM 2.5',updatedAt:result.updatedAt,lastCandleTime:frame.lastCandleTime,horizonBars:frame.horizonBars,bias:frame.bias,targetPrice:frame.targetPrice,targetQ10:frame.targetQ10,targetQ90:frame.targetQ90};
+        }
+      } catch { /* Missing, old, mismatched or invalid research output is withheld. */ }
+    }
+    return res.json({...research,forecast});
+  } catch {return res.status(502).json({status:'unavailable'});}
 });
 
 // Public readiness + active OAuth session status (never expose tokens or secrets).
@@ -393,7 +436,7 @@ app.get('*', (req, res) => {
   });
 });
 
-app.listen(port, process.env.HOST || (massiveConfig ? '127.0.0.1' : '0.0.0.0'), () => {
+app.listen(port, process.env.HOST || (massiveConfig || tauricConfig ? '127.0.0.1' : '0.0.0.0'), () => {
   const stopMonitor = startAlertMonitor();
   if (stopMonitor) console.log('Optional Telegram signal/news monitor enabled');
   console.log(`Aurum Gold Desk server running on port ${port}`);

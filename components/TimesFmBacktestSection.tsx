@@ -148,7 +148,7 @@ const TimesFmBacktestSection: React.FC = () => {
               TimesFM 2.5 Walk-Forward Backtest
             </h2>
             <span className="font-mono text-[11px] text-slate-400">
-              Zero-Leakage Out-of-Sample
+              Chronological research test
             </span>
           </div>
           <p className="text-xs text-slate-400">
@@ -257,7 +257,7 @@ const TimesFmBacktestSection: React.FC = () => {
             <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
               <div className="text-[11px] text-slate-500">Profit Factor / WR</div>
               <div className="mt-1 font-mono text-lg font-bold text-slate-100 tabular-nums">
-                {active.profitFactor.toFixed(2)}
+                {active.profitFactor==null?'N/A':active.profitFactor.toFixed(2)}
               </div>
               <div className="text-[10px] text-slate-500 tabular-nums">
                 {active.tradesTaken} trades · {active.winRatePct.toFixed(1)}% WR
@@ -275,13 +275,18 @@ const TimesFmBacktestSection: React.FC = () => {
             </div>
           </div>
 
+          <div className="rounded-xl border border-white/10 p-4 space-y-2">
+            <h3 className="text-sm font-semibold text-slate-200">Validation · research only</h3>
+            {data.policyVersion?<div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-slate-400"><div>Last-close baseline MAE<div className="text-lg font-mono text-slate-200">{active.naiveMaeUsd==null?'—':`$${fmtUsd(active.naiveMaeUsd)}`}</div></div><div>MAE improvement<div className="text-lg font-mono text-slate-200">{active.maeSkillVsLastClosePct==null?'—':`${active.maeSkillVsLastClosePct.toFixed(1)}%`}</div></div><div>Momentum baseline<div className="text-lg font-mono text-slate-200">{active.momentumDirectionalHitRatePct==null?'—':`${active.momentumDirectionalHitRatePct.toFixed(1)}%`}</div></div><div>Test sample<div className="text-lg font-mono text-slate-200">{active.windows} windows</div></div></div>:<p className="text-xs text-amber-200">Previous methodology. The updated aligned-horizon backtest has not been published yet.</p>}
+            <p className="text-xs text-slate-400">{active.tradesTaken<30?'Small directional trade sample; results are inconclusive. ':''}Simulated research returns are not prop-firm performance. Forecast skill, real spreads, latency and account limits require further testing.</p>
+          </div>
           <EquityCurveChart data={active} />
 
           <div className="overflow-x-auto rounded-lg border border-white/[0.06] bg-[#0b0e12]">
             <table className="w-full min-w-[700px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-white/[0.08] text-slate-400">
-                  <th className="px-4 py-2.5 font-medium">Entry (UTC)</th>
+                  <th className="px-4 py-2.5 font-medium">Entry (Malta)</th>
                   <th className="px-4 py-2.5 text-right font-medium">Entry</th>
                   <th className="px-4 py-2.5 text-right font-medium">Predicted q50</th>
                   <th className="px-4 py-2.5 text-right font-medium">Actual Exit</th>
@@ -294,7 +299,7 @@ const TimesFmBacktestSection: React.FC = () => {
                 {active.windowsDetail.slice(-12).reverse().map((w, idx) => (
                   <tr key={idx} className="hover:bg-white/[0.02]">
                     <td className="px-4 py-2 font-mono text-slate-400 whitespace-nowrap">
-                      {w.entryTime.slice(5, 16).replace('T', ' ')}
+                      {new Date(w.entryTime).toLocaleString('en-GB',{timeZone:'Europe/Malta',dateStyle:'short',timeStyle:'short'})}
                     </td>
                     <td className="px-4 py-2 text-right font-mono text-slate-200 tabular-nums">
                       ${fmtUsd(w.entryPrice)}

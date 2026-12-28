@@ -13,6 +13,7 @@ import {
   loadTimesFmEndpoint,
   saveTimesFmEndpoint,
 } from '../services/timesfmService';
+import { forecastFresh } from '../utils/timesfmValidation.js';
 import {
   LiveSignal,
   TimesFmForecastResponse,
@@ -234,6 +235,8 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
   const [selectedTf, setSelectedTf] = useState<string>('1h');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [now,setNow]=useState(Date.now());
+  useEffect(()=>{const id=window.setInterval(()=>setNow(Date.now()),15000);return()=>window.clearInterval(id);},[]);
 
   const loadForecast = useCallback(
     async (targetUrl?: string) => {
@@ -246,7 +249,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
         const activeKey = res.timeframes[selectedTf] ? selectedTf : tfKeys[0];
         if (activeKey && activeKey !== selectedTf) setSelectedTf(activeKey);
         const chosen = activeKey ? res.timeframes[activeKey] : null;
-        if (chosen && onSummaryChange) {
+        if (chosen && onSummaryChange && forecastFresh(res,chosen)) {
           onSummaryChange({
             bias: chosen.bias,
             expectedMovePct: chosen.expectedMovePct,
@@ -272,16 +275,18 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
   }, [endpointUrl]);
 
   const activeForecast = data?.timeframes?.[selectedTf] || null;
+  const fresh=!!data&&!!activeForecast&&forecastFresh(data,activeForecast,now);
 
   useEffect(() => {
-    if (activeForecast && onSummaryChange) {
+    if (activeForecast && fresh && onSummaryChange) {
       onSummaryChange({
         bias: activeForecast.bias,
         expectedMovePct: activeForecast.expectedMovePct,
         interval: activeForecast.interval,
       });
     }
-  }, [activeForecast, onSummaryChange]);
+    else if(onSummaryChange)onSummaryChange(null);
+  }, [activeForecast, fresh, onSummaryChange]);
 
   const handleSaveEndpoint = () => {
     const saved = saveTimesFmEndpoint(draftUrl);
@@ -298,7 +303,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
   };
 
   const confluenceStatus = useMemo(() => {
-    if (!activeForecast || !liveSignal) return null;
+    if (!activeForecast || !liveSignal || !fresh || liveSignal.asset!=='GC=F' || liveSignal.intervalKey!==activeForecast.intervalKey || !liveSignal.candleCloseAt || Math.abs(Date.parse(liveSignal.candleCloseAt)-Date.parse(activeForecast.lastCandleTime))>60000 || !liveSignal.marketStatus?.isSpotOpen) return null;
     if (liveSignal.verdict === 'NEUTRAL' || activeForecast.bias === 'NEUTRAL') {
       return {
         label: 'MIXED / NEUTRAL',
@@ -310,9 +315,9 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
     const tfmBull = activeForecast.bias === 'BULLISH';
     if (signalBull === tfmBull) {
       return {
-        label: 'CONFLUENCE CONFIRMED',
+        label: 'RESEARCH ALIGNMENT',
         tone: 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10',
-        note: `Both the deterministic desk (${liveSignal.verdict}) and TimesFM 2.5 (${activeForecast.bias}) align.`,
+        note: `Research views from the deterministic desk (${liveSignal.verdict}) and TimesFM 2.5 (${activeForecast.bias}) align.`,
       };
     }
     return {
@@ -320,7 +325,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
       tone: 'text-amber-300 border-amber-500/35 bg-amber-500/10',
       note: `Desk signals ${liveSignal.verdict}, while TimesFM 2.5 projects ${activeForecast.bias} over the next ${activeForecast.horizonBars} bars.`,
     };
-  }, [activeForecast, liveSignal]);
+  }, [activeForecast, liveSignal, fresh]);
 
   const isNotPublished = error?.startsWith('TIMESFM_NOT_PUBLISHED');
 
@@ -442,10 +447,12 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
               })}
             </div>
             <div className="font-mono text-[11px] text-slate-500 tabular-nums">
-              Updated {fmtAge(data.updatedAt)} · {data.model}
+              {fresh ? `Updated ${fmtAge(data.updatedAt)}` : `Historical · updated ${fmtAge(data.updatedAt)}`}
             </div>
           </div>
 
+          {!fresh&&<p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200">Historical forecast: the market observation or forecast is stale. No current bias or confluence should be inferred.</p>}
+          {!data.policyVersion&&<p className="text-xs text-slate-400">Previous forecast methodology; updated policy results pending.</p>}
           {/* KPI strip */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-4">
@@ -461,7 +468,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
               >
                 {activeForecast.bias === 'BULLISH' && <TrendingUp className="h-4 w-4" />}
                 {activeForecast.bias === 'BEARISH' && <TrendingDown className="h-4 w-4" />}
-                {activeForecast.bias}
+                {fresh?activeForecast.bias:`Historical ${activeForecast.bias}`}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
                 +{activeForecast.horizonBars} {activeForecast.interval} bars ahead
@@ -490,7 +497,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
                 ${fmtUsd(activeForecast.targetQ10)} – ${fmtUsd(activeForecast.targetQ90)}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
-                Spread {activeForecast.bandWidthPct.toFixed(2)}%
+                Range width {activeForecast.bandWidthPct.toFixed(2)}%
               </div>
             </div>
 

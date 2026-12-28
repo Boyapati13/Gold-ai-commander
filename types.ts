@@ -306,13 +306,18 @@ export interface TimesFmTimeframeForecast {
   expectedMoveUsd: number;
   expectedMovePct: number;
   bandWidthPct: number;
+  thresholdPct?: number;
+  volatilityPct?: number;
+  contract?: string | null;
   bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
   history: TimesFmHistoryPoint[];
   forecast: TimesFmForecastPoint[];
 }
 
 export interface TimesFmForecastResponse {
-  marketSource: 'COMEX_PUBLIC';
+  marketSource: 'COMEX_PUBLIC' | 'TAURIC_RESEARCH';
+  policyVersion?: string;
+  executionEligible?: false;
   horizonMode: 'trading-bars';
   updatedAt: string;
   asset: AssetSymbol;
@@ -358,7 +363,13 @@ export interface TimesFmBacktestInterval {
   wins: number;
   losses: number;
   winRatePct: number;
-  profitFactor: number;
+  profitFactor: number | null;
+  naiveMaeUsd?: number;
+  maeSkillVsLastClosePct?: number | null;
+  momentumDirectionalHitRatePct?: number | null;
+  meanIntervalScore?: number;
+  directionalSampleCount?: number;
+  validationStatus?: string;
   netReturnPct: number;
   buyHoldReturnPct: number;
   maxDrawdownPct: number;
@@ -370,6 +381,8 @@ export interface TimesFmBacktestInterval {
 
 export interface TimesFmBacktestResponse {
   marketSource: 'COMEX_PUBLIC';
+  policyVersion?: string;
+  executionEligible?: false;
   updatedAt: string;
   asset: AssetSymbol;
   symbolLabel: string;
