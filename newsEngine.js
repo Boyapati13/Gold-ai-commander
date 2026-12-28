@@ -3,6 +3,7 @@
 
 const NEWS_CACHE_TTL_MS = 90 * 1000; // 90 seconds
 let newsCache = { ts: 0, data: null };
+let gatewayCache = { ts: 0, data: null };
 
 const FEEDS = [
   {
@@ -234,6 +235,9 @@ function buildNewsPayload(rawItems, activeSources, nowMs) {
   // Keep up to 20 most useful alerts: prioritize directional/high-impact catalysts within last 48h, then fresh macro context
   const impactRank = { HIGH: 3, MEDIUM: 2, LOW: 1 };
   const ranked = [...scored].sort((a, b) => {
+    const aUrgent = a.impact==='HIGH' && a.ageMinutes<=15 ? 1:0;
+    const bUrgent = b.impact==='HIGH' && b.ageMinutes<=15 ? 1:0;
+    if(aUrgent!==bUrgent)return bUrgent-aUrgent;
     const aActive = a.bias !== 'NEUTRAL' || a.impact !== 'LOW' ? 1 : 0;
     const bActive = b.bias !== 'NEUTRAL' || b.impact !== 'LOW' ? 1 : 0;
     if (aActive !== bActive) return bActive - aActive;
@@ -320,6 +324,7 @@ export async function fetchGoldNewsAlerts(force = false) {
       });
       if (!res.ok) throw new Error(`${feed.id}: HTTP ${res.status}`);
       const xml = await res.text();
+      if(!/<rss[\s>]/i.test(xml)||!/<channel[\s>]/i.test(xml)) throw new Error('invalid RSS response');
       return parseRssItems(xml, feed);
     })
   );
@@ -328,7 +333,7 @@ export async function fetchGoldNewsAlerts(force = false) {
   const activeSources = [];
   for (let i = 0; i < results.length; i++) {
     const r = results[i];
-    if (r.status === 'fulfilled' && r.value.length > 0) {
+    if (r.status === 'fulfilled') {
       activeSources.push(FEEDS[i].defaultSource);
       rawItems.push(...r.value);
     }
@@ -342,8 +347,8 @@ export async function fetchGoldNewsAlerts(force = false) {
 // Standalone browser/APK fallback using CORS-enabled rss2json gateway (no Node server needed)
 export async function fetchGoldNewsAlertsClient(force = false) {
   const nowMs = Date.now();
-  if (!force && newsCache.data && nowMs - newsCache.ts < NEWS_CACHE_TTL_MS) {
-    return newsCache.data;
+  if (!force && gatewayCache.data && nowMs - gatewayCache.ts < NEWS_CACHE_TTL_MS) {
+    return gatewayCache.data;
   }
 
   const results = await Promise.allSettled(
@@ -385,13 +390,14 @@ export async function fetchGoldNewsAlertsClient(force = false) {
   const activeSources = [];
   for (let i = 0; i < results.length; i++) {
     const r = results[i];
-    if (r.status === 'fulfilled' && r.value.length > 0) {
+    if (r.status === 'fulfilled') {
       activeSources.push(FEEDS[i].defaultSource);
       rawItems.push(...r.value);
     }
   }
 
   const payload = buildNewsPayload(rawItems, activeSources, nowMs);
-  newsCache = { ts: nowMs, data: payload };
+  gatewayCache = { ts: nowMs, data: payload };
   return payload;
 }
+

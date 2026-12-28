@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Calculator, Menu, RefreshCw } from 'lucide-react';
+import { Bell, Calculator, Menu, RefreshCw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import { BrandMark, MobileNavigation, NAV_ITEMS } from './components/WorkspaceNavigation';
 import SignalsView from './components/SignalsView';
@@ -12,6 +12,8 @@ import OfflineIndicator from './components/OfflineIndicator';
 import AppUpdateBanner from './components/AppUpdateBanner';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import { useCloudSync } from './hooks/useCloudSync';
+import { useNotificationCenter } from './hooks/useNotificationCenter';
+import NotificationCenter from './components/NotificationCenter';
 import {
   AssetSymbol,
   CalculatorPrefill,
@@ -25,6 +27,7 @@ const App: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const updater = useAppUpdater();
   const cloud = useCloudSync();
+  const notifications = useNotificationCenter();
 
   const openTradeCount = cloud.trades.filter((t) => t.status === 'OPEN').length;
 
@@ -48,7 +51,7 @@ const App: React.FC = () => {
         activeSection={activeSection}
         onSelectSection={selectSection}
         openTradeCount={openTradeCount}
-        alertCount={cloud.alertLog.length}
+        alertCount={notifications.unread}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={closeMenu}
         updater={updater}
@@ -77,6 +80,10 @@ const App: React.FC = () => {
                 <span className="hidden xl:inline">{hasUpdate ? 'Update ready' : 'Updates'}</span>
                 {hasUpdate && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-gold-400" />}
               </button>
+              <button type="button" onClick={notifications.openInbox} aria-label={`Notifications (${notifications.unread} unread)`} className="notification-bell relative flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-200 hover:text-gold-300">
+                <Bell className="h-[19px] w-[19px]"/>
+                {notifications.unread>0&&<span className="bell-count">{notifications.unread>99?'99+':notifications.unread}</span>}
+              </button>
               <div className="hidden lg:block"><PWAInstallButton variant="header" /></div>
               {activeSection === 'SIGNALS' && (
                 <button onClick={() => selectSection('RISK')} className="hidden h-10 items-center gap-2 rounded-lg bg-gold-500 px-4 text-xs font-bold text-canvas hover:bg-gold-400 lg:flex">
@@ -95,6 +102,8 @@ const App: React.FC = () => {
           <AppUpdateBanner updater={updater} />
           <div className={activeSection === 'SIGNALS' ? '' : 'hidden'}>
             <SignalsView
+              notifications={notifications}
+              onOpenFeed={() => selectSection('TV_RESEARCH')}
               alertLog={cloud.alertLog}
               onRecordAlert={cloud.recordAlert}
               onClearAlertLog={cloud.clearAlertLog}
@@ -128,6 +137,8 @@ const App: React.FC = () => {
         <MobileNavigation activeSection={activeSection} onSelect={selectSection} />
       </div>
       <OfflineIndicator />
+      <NotificationCenter center={notifications} soundEnabled={cloud.settings.alertsEnabled} newsEnabled={cloud.settings.newsAlertsEnabled}
+        onSound={v=>cloud.updateSettings({alertsEnabled:v})} onNews={v=>cloud.updateSettings({newsAlertsEnabled:v})}/>
     </div>
   );
 };

@@ -36,7 +36,7 @@ function isStandaloneApp(): boolean {
 async function tryApiJson<T>(url: string, init?: RequestInit): Promise<T | null> {
   if (isStandaloneApp()) return null;
   try {
-    const response = await fetch(url, init);
+    const response = await fetch(url, { ...init, signal: init?.signal || AbortSignal.timeout(20000) });
     const contentType = response.headers.get('content-type') || '';
     if (!response.ok || !contentType.includes('application/json')) {
       return null;
@@ -80,7 +80,7 @@ export async function fetchGoldEventReactions(lookbackDays = 30): Promise<GoldEv
 export async function fetchGoldNewsAlerts(force = false): Promise<NewsAlertsResponse> {
   const url = force ? '/api/news/alerts?force=1' : '/api/news/alerts';
   const api = await tryApiJson<NewsAlertsResponse>(url);
-  if (api) return api;
+  if (api?.sourcesUsed?.length) return api;
 
   // On native Capacitor APK (CapacitorHttp bypasses CORS), direct RSS works natively;
   // in plain browser standalone mode without server, rss2json gateway handles CORS.
@@ -91,7 +91,7 @@ export async function fetchGoldNewsAlerts(force = false): Promise<NewsAlertsResp
   if (isNative) {
     try {
       const direct = await fetchGoldNewsAlertsServer(force);
-      if (direct.alerts.length > 0) return direct;
+      if (direct.sourcesUsed.length > 0) return direct;
     } catch {
       // Fallback to CORS JSON gateway below
     }

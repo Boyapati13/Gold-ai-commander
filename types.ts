@@ -640,3 +640,22 @@ declare global {
   const __APP_BUILD__: AppBuildInfo;
 }
 
+
+export type ScreenNoticeKind = 'news' | 'calendar' | 'research' | 'confirmed' | 'test';
+export interface ScreenNotice {
+  id: string;
+  kind: ScreenNoticeKind;
+  title: string;
+  message: string;
+  source: string;
+  eventAt: string;
+  createdAt: string;
+  read: boolean;
+  url?: string;
+}
+export type MonitorChannel = 'market' | 'news' | 'calendar';
+export interface MonitorStatus {
+  state: 'loading' | 'available' | 'unavailable' | 'paused';
+  at?: string;
+  detail?: string;
+}

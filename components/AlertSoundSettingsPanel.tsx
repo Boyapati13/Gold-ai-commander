@@ -65,7 +65,7 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="h-4 w-4 text-gold-400" />
           <h2 className="font-display text-sm font-semibold text-slate-100">
-            Web Audio Alert Settings (XAU/USD)
+            Alert sound settings
           </h2>
         </div>
 
@@ -103,7 +103,7 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
             }`}
           >
             {settings.enabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-            {settings.enabled ? 'Alerts Enabled' : 'Alerts Muted'}
+            {settings.enabled ? 'Sound on' : 'Sound muted'}
           </button>
         </div>
 
@@ -201,10 +201,10 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
         <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-4 flex flex-col justify-between gap-3 lg:col-span-6">
           <div>
             <div className="text-xs font-semibold text-slate-100">
-              Breaking News Audio Chime
+              News & calendar reminders
             </div>
             <p className="mt-1 text-[11px] text-slate-400">
-              Play a distinct non-directional news tone for high-impact headlines and scheduled US release countdowns.
+              Receive on-screen news and scheduled-release reminders, with an optional distinct sound.
             </p>
           </div>
           <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
@@ -214,7 +214,7 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
               onChange={(e) => update('newsAlertsEnabled', e.target.checked)}
               className="h-4 w-4 rounded accent-amber-400"
             />
-            <span>Play audio on HIGH-impact Gold news</span>
+            <span>Enable news and calendar notifications</span>
           </label>
         </div>
       </div>
@@ -334,3 +334,4 @@ const AlertSoundSettingsPanel: React.FC<AlertSoundSettingsPanelProps> = ({
 };
 
 export default AlertSoundSettingsPanel;
+

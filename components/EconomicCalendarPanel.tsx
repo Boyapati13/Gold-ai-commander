@@ -1,26 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CalendarClock, RefreshCw } from 'lucide-react';
-import type { EconomicCalendarResponse } from '../types';
+import type { EconomicCalendarResponse, MonitorStatus, ScreenNotice } from '../types';
+import { collectCalendarNotices } from '../utils/screenNotifications.js';
 import { playNewsChime } from '../utils/alertAudio';
 import { fetchCalendar } from '../services/signalService';
 
 const malta = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Malta', dateStyle: 'medium', timeStyle: 'short' });
 function countdown(time: string, now: number) {
   const minutes = Math.ceil((Date.parse(time) - now) / 60_000);
-  if (minutes <= 0) return 'Release now / just passed';
+  if (minutes <= 0) return 'Scheduled time reached';
   if (minutes < 60) return `In ${minutes}m`;
   if (minutes < 1440) return `In ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   return `In ${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
 }
 
-export default function EconomicCalendarPanel({ compact = false, soundEnabled = false }: { compact?: boolean; soundEnabled?: boolean }) {
+export default function EconomicCalendarPanel({ compact = false, soundEnabled = false, noticesEnabled = true, onNotices, onMonitorStatus }: { compact?: boolean; soundEnabled?: boolean; noticesEnabled?: boolean; onNotices?: (entries: ScreenNotice[])=>number; onMonitorStatus?: (status: MonitorStatus)=>void }) {
   const [data, setData] = useState<EconomicCalendarResponse | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [expanded, setExpanded] = useState(!compact);
   const loading = useRef(false);
-  const notified = useRef(new Set<string>());
+  const delivery=useRef({onNotices,onMonitorStatus});
+  delivery.current={onNotices,onMonitorStatus};
 
   async function load(force = false) {
     if (loading.current) return;
@@ -29,6 +31,7 @@ export default function EconomicCalendarPanel({ compact = false, soundEnabled = 
     try {
       const result = await fetchCalendar(force);
       setData(result);
+      setNow(Date.now());
       setError(!result.sources.some(s => s.ok));
     } catch { setError(true); }
     finally { loading.current = false; setBusy(false); }
@@ -37,18 +40,21 @@ export default function EconomicCalendarPanel({ compact = false, soundEnabled = 
     void load();
     const poll = window.setInterval(() => void load(), 5 * 60_000);
     const tick = window.setInterval(() => setNow(Date.now()), 15_000);
-    return () => { window.clearInterval(poll); window.clearInterval(tick); };
+    const resume=()=>{if(!document.hidden){setNow(Date.now());void load();}};
+    document.addEventListener('visibilitychange',resume);
+    return () => { window.clearInterval(poll); window.clearInterval(tick); document.removeEventListener('visibilitychange',resume); };
   }, []);
-  const fresh = !!data && !error && now - Date.parse(data.updatedAt) < 30 * 60_000;
+  const fresh = !!data && !error && Number.isFinite(Date.parse(data.updatedAt)) && Date.parse(data.updatedAt)<=now+5000 && now - Date.parse(data.updatedAt) < 30 * 60_000;
   const upcoming = fresh ? data.events.filter(e => Date.parse(e.time) >= now - 15 * 60_000) : [];
   const next = upcoming[0];
   const partial = !!data && data.sources.some(s => !s.ok);
   const imminent = next && Math.abs(Date.parse(next.time) - now) <= 15 * 60_000;
   useEffect(() => {
-    if (!soundEnabled || !fresh) return;
-    const due = upcoming.find(e => { const diff = Date.parse(e.time) - now; return diff >= 0 && diff <= 15 * 60_000 && !notified.current.has(e.id); });
-    if (due) { notified.current.add(due.id); void playNewsChime(); }
-  }, [data, now, soundEnabled, fresh]);
+    delivery.current.onMonitorStatus?.({state:fresh?(noticesEnabled?'available':'paused'):error||data?'unavailable':'loading',at:fresh?data?.updatedAt:undefined,detail:partial?'Partial coverage':undefined});
+    if(!noticesEnabled||!fresh)return;
+    const added=delivery.current.onNotices?.(collectCalendarNotices(data,now))||0;
+    if(added&&soundEnabled)void playNewsChime();
+  }, [data, now, soundEnabled, fresh, noticesEnabled, error, partial]);
 
   return <section className={`rounded-xl border p-4 ${imminent ? 'border-amber-500/40 bg-amber-500/10' : 'border-white/[0.08] bg-[#11161d]'}`}>
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -78,3 +84,4 @@ export default function EconomicCalendarPanel({ compact = false, soundEnabled = 
     </div>}
   </section>;
 }
+

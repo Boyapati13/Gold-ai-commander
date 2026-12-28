@@ -10,10 +10,14 @@ import {
 } from 'lucide-react';
 import { fetchGoldNewsAlerts } from '../services/signalService';
 import { playNewsChime } from '../utils/alertAudio';
-import { NewsAlertItem, NewsAlertsResponse, NewsAlertsSummary } from '../types';
+import { NewsAlertItem, NewsAlertsResponse, NewsAlertsSummary, MonitorStatus, ScreenNotice } from '../types';
+import { collectNewsNotices } from '../utils/screenNotifications.js';
 
 interface LiveNewsAlertsPanelProps {
   soundEnabled: boolean;
+  noticesEnabled: boolean;
+  onNotices: (entries: ScreenNotice[]) => number;
+  onMonitorStatus: (status: MonitorStatus) => void;
   onSummaryChange?: (summary: NewsAlertsSummary | null) => void;
 }
 
@@ -31,6 +35,7 @@ function formatAge(ageMinutes: number): string {
 const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
   soundEnabled,
   onSummaryChange,
+  noticesEnabled, onNotices, onMonitorStatus,
 }) => {
   const [data, setData] = useState<NewsAlertsResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -39,7 +44,9 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
   const [filter, setFilter] = useState<NewsFilter>('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const seenIdsRef = useRef<Set<string>>(new Set());
+  const busyRef = useRef(false);
+  const deliveryRef = useRef({noticesEnabled,onNotices,onMonitorStatus});
+  deliveryRef.current={noticesEnabled,onNotices,onMonitorStatus};
   const initializedRef = useRef<boolean>(false);
   const soundEnabledRef = useRef<boolean>(soundEnabled);
   const onSummaryChangeRef = useRef(onSummaryChange);
@@ -53,38 +60,31 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
   }, [onSummaryChange]);
 
   const loadNews = useCallback(async (force = false) => {
+    if(busyRef.current)return;
+    busyRef.current=true;
     if (!initializedRef.current) setIsLoading(true);
     else setIsRefreshing(true);
     setError(null);
     try {
       const res = await fetchGoldNewsAlerts(force);
-      if (!res.sourcesUsed?.length || Date.now() - Date.parse(res.updatedAt) > 5 * 60_000) throw new Error('News feed unavailable or stale');
+      if (!res.sourcesUsed?.length || !Number.isFinite(Date.parse(res.updatedAt)) || Date.parse(res.updatedAt)>Date.now()+5000 || Date.now()-Date.parse(res.updatedAt)>5*60_000) throw new Error('News feed unavailable or stale');
       setData(res);
       if (onSummaryChangeRef.current) {
         onSummaryChangeRef.current(res.summary);
       }
 
-      // Play chime only for brand-new HIGH-impact directional headlines after initial load
-      if (initializedRef.current && soundEnabledRef.current) {
-        const newHighAlert = res.alerts.find(
-          (a) =>
-            !seenIdsRef.current.has(a.id) &&
-            a.impact === 'HIGH' &&
-            Date.now() - Date.parse(a.publishedAt) <= 15 * 60_000
-        );
-        if (newHighAlert) {
-          void playNewsChime();
-        }
-      }
-      for (const a of res.alerts) {
-        seenIdsRef.current.add(a.id);
-      }
+      const delivery=deliveryRef.current;
+      delivery.onMonitorStatus({state:delivery.noticesEnabled?'available':'paused',at:res.updatedAt});
+      const added=delivery.noticesEnabled?delivery.onNotices(collectNewsNotices(res)):0;
+      if(added && soundEnabledRef.current) void playNewsChime();
       initializedRef.current = true;
     } catch (err: any) {
       setData(null);
       onSummaryChangeRef.current?.(null);
-      setError(err?.message || 'Unable to load live Gold news alerts.');
+      setError('News sources unavailable. Try refreshing.');
+      deliveryRef.current.onMonitorStatus({state:'unavailable'});
     } finally {
+      busyRef.current=false;
       setIsLoading(false);
       setIsRefreshing(false);
     }
@@ -93,8 +93,11 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
   useEffect(() => {
     loadNews(false);
     const id = window.setInterval(() => loadNews(false), 120 * 1000);
-    return () => window.clearInterval(id);
+    const resume=()=>{if(!document.hidden)void loadNews(false);};
+    document.addEventListener('visibilitychange',resume);
+    return () => {window.clearInterval(id);document.removeEventListener('visibilitychange',resume);};
   }, [loadNews]);
+  useEffect(()=>{ if(data){onMonitorStatus({state:noticesEnabled?'available':'paused',at:data.updatedAt});if(noticesEnabled)onNotices(collectNewsNotices(data));} },[noticesEnabled,data]);
 
   const handleCopyHeadline = async (item: NewsAlertItem) => {
     const tag =
@@ -139,12 +142,12 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
               Live Gold News · Headline sentiment
             </h2>
             <span className="font-mono text-[11px] text-slate-400">
-              Live RSS · AI-Free
+              Headline research
             </span>
           </div>
           <p className="text-xs text-slate-400">
             {summary?.summaryNote ??
-              'Streaming live Gold, Fed/rates, USD, and safe-haven geopolitics headlines...'}
+              'Gold, Federal Reserve, US dollar and geopolitical headlines.'}
           </p>
         </div>
 
@@ -183,8 +186,8 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
           {[
             { key: 'ALL' as NewsFilter, label: `All (${summary?.totalHeadlines ?? 0})` },
             { key: 'HIGH' as NewsFilter, label: `High Impact (${summary?.highImpactCount ?? 0})` },
-            { key: 'BULLISH' as NewsFilter, label: `BUY (${summary?.bullishCount ?? 0})` },
-            { key: 'BEARISH' as NewsFilter, label: `SELL (${summary?.bearishCount ?? 0})` },
+            { key: 'BULLISH' as NewsFilter, label: `Bullish (${summary?.bullishCount ?? 0})` },
+            { key: 'BEARISH' as NewsFilter, label: `Bearish (${summary?.bearishCount ?? 0})` },
           ].map((tab) => (
             <button
               key={tab.key}
@@ -320,3 +323,4 @@ const LiveNewsAlertsPanel: React.FC<LiveNewsAlertsPanelProps> = ({
 };
 
 export default LiveNewsAlertsPanel;
+

@@ -180,3 +180,14 @@ The Market feed screen optionally displays exact-expiry COMEX GC one-minute OHLC
 5. Check the contract, last completed candle time, data mode and freshness. A failed, unauthorized, stale or incorrectly configured feed must not be used for a trading decision. No simulated price is substituted. Existing scanner remains delayed research.
 
 No paid account has been provisioned and live vendor connectivity requires your actual entitlements and credentials. Free historical data is suitable for initial connection tests, not live news trading.
+
+### On-screen notification centre
+
+The top-right bell opens a local, device-specific notification inbox across all app pages. Eligible notices are also shown as pop-ups, independent of sound, and unread history is persisted locally (up to 100 records; deduplication history is bounded). Use **Test notification** to verify the visual path without generating a trade alert. Sound can be muted independently. News and calendar reminders can be toggled in the inbox.
+
+- Gold headlines: only high-impact items published in the preceding 15 minutes, from a fresh available news response; headline sentiment is research, not a trade call.
+- Calendar: reminders within 15 minutes before an official scheduled release and during the first five minutes after its scheduled time. The actual release or figures are not verified by a calendar reminder.
+- Research watch: a fresh delayed GC=F 15-minute strong directional technical-bias change (not a confirmed trade, entry target, or signal validation).
+- Confirmed trading alerts remain blocked without verified eligible fixed-expiry quotes and all existing strategy conditions. No threshold or trading safeguards were relaxed to produce more alerts.
+
+Notifications are foreground/in-app. Keep Aurum open and connected to its sources. Android/iOS background or lock-screen push delivery is **not** implemented by this feature; browser/mobile operating systems can suspend timers. Feed failure displays an unavailable state rather than invented news or signals. The current research scanner remains separate from the optional private market-feed view.

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, LockKeyhole, RefreshCw } from 'lucide-react';
+import { Activity, LockKeyhole, RefreshCw, Radio, ShieldCheck, Clock, ChartCandlestick, ArrowRight } from 'lucide-react';
 import { BrokerCandleChart } from './FuturesDecisionPanel';
 import TradingViewResearchView from './TradingViewResearchView';
 
@@ -42,6 +42,7 @@ export default function MarketFeedView() {
   const [loading,setLoading]=useState(false);
   const [now,setNow]=useState(Date.now());
   const [research,setResearch]=useState(false);
+  const settingsRef=useRef<HTMLDetailsElement>(null);
   const abort=useRef<AbortController|null>(null);
   const generation=useRef(0);
 
@@ -92,26 +93,34 @@ export default function MarketFeedView() {
   const stale=!!feed&&(feed.stale||now-feed.lastBarEnd>feed.delaySeconds*1000+180000||now-feed.retrievedAt>90000);
   const mode=feed?.mode==='realtime'?'Real-time source · completed candles':feed?.mode==='delayed'?'10-minute delayed':'Historical · 8-hour delay';
   return <section className="mx-auto max-w-6xl space-y-4 p-3 sm:p-6 lg:p-8" aria-label="COMEX market feed">
-    <div className="rounded-xl border border-white/[0.09] bg-[#11161d] p-4 sm:p-6 space-y-5">
+    <div className="market-summary quote-card rounded-2xl p-4 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><p className="text-xs text-gold-400 flex gap-2 items-center"><Activity className="h-4 w-4"/> COMEX</p><h1 className="mt-1 text-xl sm:text-2xl font-semibold">Gold futures</h1></div>
+        <div><p className="text-xs text-gold-400 flex gap-2 items-center"><Activity className="h-4 w-4"/> COMEX</p><h1 className="mt-1 text-2xl sm:text-3xl font-display font-extrabold">Gold futures</h1><p className="mt-1 text-xs text-slate-400">Contract market data · COMEX</p></div>
         <span className={'rounded-full border px-3 py-1 text-xs '+ (feed&&!stale?'border-emerald-500/30 text-emerald-300':'border-amber-500/30 text-amber-300')}>{feed?stale?'Stale / market closed':mode:loading?'Connecting…':status}</span>
       </div>
       {feed && latest ? <>
         <div className="flex flex-wrap justify-between gap-4">
-          <div><p className="text-xs text-slate-400">{feed.ticker} · Latest completed 1-min close</p><div className="mt-1 font-mono text-3xl font-semibold text-gold-300 tabular-nums">${fmt(latest.close)}</div><p className="mt-1 text-xs text-slate-400">{malta(feed.lastBarEnd)} Malta</p></div>
+          <div><p className="text-xs text-slate-400">{feed.ticker} · Latest completed 1-min close</p><div className="my-2 font-display text-4xl sm:text-5xl font-extrabold text-gold-300 tabular-nums">${fmt(latest.close)}</div><p className="mt-1 text-xs text-slate-400">{malta(feed.lastBarEnd)} Malta</p></div>
           <div className="text-xs text-slate-400 space-y-1"><div>Volume · {latest.volume.toLocaleString('en-GB')} contracts</div><div>Last trade date · {feed.expiry}</div><div>Source · {feed.source}</div></div>
         </div>
         <BrokerCandleChart candles={feed.bars.map(b=>({...b,closeTime:b.time+60000}))}/>
         <p className="text-xs text-slate-400">Refreshes every 30 seconds while open. Completed candles, not an executable quote or tick stream. Existing alerts and strategies are unchanged.</p>
-      </> : <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] px-4 py-10 text-center">
-        <Activity className="mx-auto mb-4 h-9 w-9 text-slate-500"/>
-        <div className="font-semibold">No verified COMEX feed</div>
-        <p className="mt-2 text-sm text-slate-400">Connect a licensed feed to view contract prices and candles.</p>
-        <p className="mt-2 text-xs text-amber-300">Delayed research is still available on the desk.</p>
+      </> : <div className="rounded-xl border border-white/[0.08] bg-[#0b111b]/80 p-5 sm:p-8">
+        <div className="flex items-start gap-4">
+          <span className="notice-icon notice-amber"><Radio className="h-5 w-5"/></span>
+          <div className="min-w-0">
+            <h2 className="font-display text-lg font-bold">No verified COMEX feed</h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-400">Connect your licensed feed to view fixed-expiry gold futures prices and completed candles.</p>
+            <button type="button" className="primary-btn mt-4" onClick={()=>{if(settingsRef.current){settingsRef.current.open=true;settingsRef.current.scrollIntoView({block:'nearest',behavior:'smooth'});}}}>Set up connection <ArrowRight className="h-4 w-4"/></button>
+          </div>
+        </div>
+        <div className="mt-5 grid gap-2 sm:grid-cols-3">
+          {([{icon:ChartCandlestick,title:'Contract candles',detail:'Actual exchange OHLCV'},{icon:Clock,title:'Freshness',detail:'Provider time in Malta'},{icon:ShieldCheck,title:'Read-only',detail:'No order execution'}]).map(({icon:Icon,title,detail})=><div key={title} className="macro-tile flex items-center gap-3"><Icon className="h-5 w-5 shrink-0 text-gold-300"/><div><div className="text-xs font-semibold">{title}</div><div className="mt-0.5 text-[11px] text-slate-400">{detail}</div></div></div>)}
+        </div>
+        <p className="mt-4 text-xs text-amber-300">Delayed research is still available on the desk. A verified live trading quote is required for confirmed trade alerts.</p>
       </div>}
       {connection&&<div className="flex gap-2"><button type="button" disabled={loading} onClick={()=>void refresh(connection)} className="rounded-lg border border-white/10 px-4 py-2 text-xs inline-flex items-center gap-2"><RefreshCw className="h-4 w-4"/> Refresh</button><button type="button" onClick={disconnect} className="rounded-lg border border-white/10 px-4 py-2 text-xs">Disconnect</button></div>}
-      <details className="border-t border-white/10 pt-3">
+      <details ref={settingsRef} className="border-t border-white/10 pt-3">
         <summary className="cursor-pointer text-sm text-slate-300 font-medium"><LockKeyhole className="inline h-4 w-4 mr-2"/> Private feed settings</summary>
         <form className="mt-4 max-w-md space-y-3" onSubmit={connect}>
           <label className="block text-xs text-slate-400">Private connection address (optional)<input className={field} type="url" value={origin} onChange={e=>setOrigin(e.target.value)} placeholder="Use this website if left blank" autoComplete="off"/></label>
