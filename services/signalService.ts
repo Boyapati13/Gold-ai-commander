@@ -48,23 +48,24 @@ async function tryApiJson<T>(url: string, init?: RequestInit): Promise<T | null>
 }
 
 export async function fetchLiveSignal(asset: AssetSymbol, interval: string): Promise<LiveSignal> {
+  if (asset !== 'GC=F') throw new Error('Primary signals require COMEX GC=F');
   const api = await tryApiJson<LiveSignal>(
     `/api/signals/live?asset=${encodeURIComponent(asset)}&interval=${encodeURIComponent(interval)}`
   );
-  if (api) return api;
+  if (api?.asset === 'GC=F' && api.sourceType === 'COMEX_PUBLIC' && api.marketStatus?.executionEligible === false) return api;
   // Direct standalone client-side execution (works inside .apk with zero Node server)
-  return analyzeAssetSignal(asset, interval);
+  return analyzeAssetSignal('GC=F', interval);
 }
 
 export async function fetchSignalScanner(): Promise<ScannerResponse> {
   const api = await tryApiJson<ScannerResponse>('/api/signals/scanner');
-  if (api) return api;
+  if (api?.assets?.length === 1 && api.assets[0].asset === 'GC=F' && api.assets[0].timeframes?.length === 5 && api.assets[0].timeframes.every(c => c.signal?.asset === 'GC=F' && c.signal.sourceType === 'COMEX_PUBLIC' && c.signal.marketStatus?.executionEligible === false)) return api;
   return runMultiTimeframeScanner();
 }
 
 export async function fetchGoldFuturesScanner(): Promise<GoldFuturesScannerResponse> {
   const api = await tryApiJson<GoldFuturesScannerResponse>('/api/futures/scanner');
-  if (api) return api;
+  if (api?.instrument === 'GC=F' && api.timeframes?.length === 5 && api.timeframes.every(c => c.signal?.asset === 'GC=F' && c.signal.sourceType === 'COMEX_PUBLIC' && c.signal.marketStatus?.executionEligible === false)) return api;
   return runFuturesScanner();
 }
 

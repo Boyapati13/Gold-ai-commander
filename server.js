@@ -274,10 +274,11 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/signals/live', async (req, res) => {
+  if (req.query.asset !== undefined && req.query.asset !== 'GC=F') return res.status(400).json({error:'Primary signals use COMEX GC=F only'});
   const interval = typeof req.query.interval === 'string' ? req.query.interval : '15m';
   if (!['5m', '15m', '1h', '4h', '1d'].includes(interval)) return res.status(400).json({ error: 'Unsupported interval' });
   try {
-    const signal = await analyzeAssetSignal('XAUUSD', interval);
+    const signal = await analyzeAssetSignal('GC=F', interval);
     res.json(signal);
   } catch (error) {
     res.status(502).json({ error: error?.message || 'Unable to fetch live signal data.' });

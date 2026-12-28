@@ -9,7 +9,7 @@ export function collectConfirmedAlerts(scanner, previous = {}, minScore = 70, no
     for (const cell of asset.timeframes || []) {
       const key = asset.asset + ':' + cell.intervalKey;
       const signal = cell.signal;
-      if (!signal) { state[key] = 'HOLD'; continue; }
+      if (!signal || asset.asset !== 'GC=F' || signal.asset !== 'GC=F' || signal.sourceType !== 'NINJATRADER_MCP' || signal.marketStatus?.executionEligible !== true || signal.marketStatus?.brokerVerified !== true) { state[key] = 'HOLD'; continue; }
       const result = evaluateSignalFormula(signal, scanner, now);
       const ready = result.actionable && result.dispatchScore >= minScore;
       const direction = signal.direction === 'SHORT' ? 'SELL' : 'BUY';
@@ -22,3 +22,4 @@ export function collectConfirmedAlerts(scanner, previous = {}, minScore = 70, no
   }
   return { state, alerts };
 }
+

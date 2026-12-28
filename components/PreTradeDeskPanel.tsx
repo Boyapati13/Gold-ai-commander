@@ -8,7 +8,6 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { assessRisk } from '../research/risk-guardian.js';
 import { fetchCalendar, fetchGoldFuturesScanner } from '../services/signalService';
 import {
   EconomicEvent,
@@ -48,13 +47,14 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
   onLogTrade,
 }) => {
   const [futuresSignal, setFuturesSignal] = useState<GoldFuturesSignal | null>(null);
+  const [calendarAvailable, setCalendarAvailable] = useState(false);
   const [nextEvent, setNextEvent] = useState<EconomicEvent | null>(null);
 
   const [symbol, setSymbol] = useState<'MGC' | 'GC'>(settings.preferredSymbol);
   const [direction, setDirection] = useState<TradeDirection>(liveSignal?.direction ?? 'LONG');
-  const [entryPrice, setEntryPrice] = useState<number>(liveSignal?.levels.entry ?? 3650);
-  const [stopLoss, setStopLoss] = useState<number>(liveSignal?.levels.stopLoss ?? 3630);
-  const [takeProfit, setTakeProfit] = useState<number>(liveSignal?.levels.tp2 ?? 3700);
+  const [entryPrice, setEntryPrice] = useState<number>(liveSignal?.levels.entry ?? 0);
+  const [stopLoss, setStopLoss] = useState<number>(liveSignal?.levels.stopLoss ?? 0);
+  const [takeProfit, setTakeProfit] = useState<number>(liveSignal?.levels.tp2 ?? 0);
   const [contracts, setContracts] = useState<number>(1);
   const [session, setSession] = useState<string>('NY COMEX Core');
   const [notes, setNotes] = useState<string>('');
@@ -70,12 +70,13 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
 
   useEffect(() => {
     let active = true;
+    setCalendarAvailable(false);
+    setFuturesSignal(null);
     fetchGoldFuturesScanner()
       .then((res) => {
         if (!active) return;
         const match =
           res.timeframes.find((t) => t.intervalKey === selectedInterval)?.signal ||
-          res.timeframes[1]?.signal ||
           null;
         setFuturesSignal(match);
       })
@@ -87,6 +88,7 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
         const now = Date.now();
         const upcoming = cal.events.find((e) => Date.parse(e.time) >= now - 15 * 60_000) || null;
         setNextEvent(upcoming);
+        setCalendarAvailable(cal.sources.length > 0 && cal.sources.every(s=>s.ok));
       })
       .catch(() => {});
 
@@ -95,7 +97,7 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
     };
   }, [selectedInterval]);
 
-  const activeSetup = futuresSignal ?? liveSignal;
+  const activeSetup = liveSignal?.asset === 'GC=F' ? liveSignal : futuresSignal;
 
   useEffect(() => {
     if (!activeSetup) return;
@@ -105,54 +107,25 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
     setTakeProfit(activeSetup.levels.tp2);
   }, [activeSetup?.levels.entry, activeSetup?.levels.stopLoss, activeSetup?.levels.tp2, activeSetup?.direction]);
 
-  const stopDistance = Math.max(0.1, Math.abs(entryPrice - stopLoss));
+  const validLevels = entryPrice > 0 && stopLoss > 0 && takeProfit > 0 && (direction === 'LONG' ? stopLoss < entryPrice && takeProfit > entryPrice : stopLoss > entryPrice && takeProfit < entryPrice);
+  const stopDistance = validLevels ? Math.abs(entryPrice - stopLoss) : 0;
   const targetDistance = Math.abs(takeProfit - entryPrice);
   const multiplier = symbol === 'GC' ? 100 : 10;
   const rtFee = FEE_RT[symbol];
   const riskBudgetUsd = Math.max(0, (settings.accountBalanceUsd * settings.riskPerTradePct) / 100);
   const perContractRiskUsd = stopDistance * multiplier + rtFee;
   const recommendedContracts = useMemo(() => {
-    if (perContractRiskUsd <= 0) return 0;
+    if (!validLevels || perContractRiskUsd <= 0) return 0;
     const cap = Math.min(riskBudgetUsd, Math.max(0, settings.dailyMaxLossUsd - settings.totalReserveUsd));
     return Math.min(settings.maxContracts, Math.max(0, Math.floor(cap / perContractRiskUsd)));
-  }, [perContractRiskUsd, riskBudgetUsd, settings]);
+  }, [validLevels, perContractRiskUsd, riskBudgetUsd, settings]);
 
   useEffect(() => {
-    if (recommendedContracts >= 1) {
-      setContracts(recommendedContracts);
-    }
+    setContracts(recommendedContracts);
   }, [recommendedContracts]);
 
-  const riskCheck = useMemo(() => {
-    const now = Date.now();
-    return assessRisk({
-      now,
-      account: {
-        accountId: 'personal-nt-desk',
-        verified: true,
-        asOf: now,
-        tradingAllowed: true,
-        openOrders: 0,
-        openPositions: 0,
-        dailyRemaining: settings.dailyMaxLossUsd,
-        totalRemaining: Math.max(settings.dailyMaxLossUsd, riskBudgetUsd * 2),
-      },
-      rules: {
-        accountId: 'personal-nt-desk',
-        verified: true,
-        symbol,
-        maxContracts: settings.maxContracts,
-        reserveUsd: settings.totalReserveUsd,
-      },
-      trade: {
-        symbol,
-        contracts,
-        stopDistance,
-        roundTripCostUsd: rtFee,
-      },
-    });
-  }, [settings, symbol, contracts, stopDistance, rtFee, riskBudgetUsd]);
-
+  // Manual parameters are not authenticated broker equity, exposure or prop rules.
+  const riskCheck = {allowed: validLevels && Number.isInteger(contracts) && contracts > 0 && contracts <= recommendedContracts, reason:'Manual budget or price levels exceeded; broker account is not verified.'};
   const rrRatio = stopDistance > 0 ? targetDistance / stopDistance : 0;
   const estRiskTotal = contracts * perContractRiskUsd;
   const estRewardTotal = contracts * (targetDistance * multiplier - rtFee);
@@ -165,8 +138,8 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
 
   const autoChecks = [
     {
-      label: 'Market & macro data live and verified fresh',
-      ok: Boolean(liveSignal?.marketStatus?.isSpotOpen && !liveSignal?.marketStatus?.isMacroStale),
+      label: 'Authenticated live futures execution feed (not connected to this gate)',
+      ok: false,
     },
     {
       label: `7-Gate Formula score (${formulaResult?.dispatchScore ?? 0}/100) has 0 hard blockers`,
@@ -174,14 +147,14 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
     },
     {
       label: 'No high-impact BLS, BEA, or FOMC release within ±15m',
-      ok: !imminentNewsWindow,
+      ok: calendarAvailable && !imminentNewsWindow,
     },
     {
       label: `Reward-to-Risk ratio ≥ 1.8R (${rrRatio.toFixed(2)}R)`,
       ok: rrRatio >= 1.8,
     },
     {
-      label: `Personal NinjaTrader ${symbol} Risk Gate (${contracts} ct · $${estRiskTotal.toFixed(0)} risk)`,
+      label: `Manual ${symbol} Risk Budget (${contracts} ct · $${estRiskTotal.toFixed(0)} risk)`,
       ok: riskCheck.allowed,
     },
   ];
@@ -191,7 +164,7 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
 
   const handleLogSetup = (e: React.FormEvent) => {
     e.preventDefault();
-    if (entryPrice <= 0 || stopDistance <= 0) return;
+    if (!validLevels || !riskCheck.allowed) return;
     const entry: JournalTrade = {
       id: `nt_${Date.now()}`,
       date: new Date().toISOString().slice(0, 10),
@@ -208,7 +181,7 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
       riskAmount: Number(estRiskTotal.toFixed(2)),
       status: 'OPEN',
       session,
-      notes: notes.trim() || `${symbol} · ${selectedInterval} Pre-Trade Desk (${allChecklistPassed ? 'All Checks Passed' : 'Discretionary Override'})`,
+      notes: `Research/paper setup — no broker verification · ${symbol} · ${selectedInterval}${notes.trim() ? " · " + notes.trim() : ""}`,
     };
     onLogTrade(entry);
     setNotes('');
@@ -226,13 +199,13 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
               One-Screen Pre-Trade Checklist ({selectedInterval})
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Live COMEX GC=F &amp; XAU/USD telemetry · Personal NinjaTrader rules · Auto-verified safety gates
+              Delayed COMEX GC=F research · Manual risk budget · Broker account unverified
             </p>
           </div>
           <div className="text-right font-mono tabular-nums">
-            <div className="text-xs text-slate-400">COMEX GC=F / Spot</div>
+            <div className="text-xs text-slate-400">COMEX GC=F</div>
             <div className="text-sm font-semibold text-gold-300">
-              ${fmtPrice(futuresSignal?.price)} / ${fmtPrice(liveSignal?.price)}
+              ${fmtPrice(activeSetup?.price)}
             </div>
           </div>
         </div>
@@ -272,7 +245,7 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
             <div className="text-[11px] text-slate-500">Next USD Release</div>
             <div className="mt-1 flex items-center gap-1 font-mono text-xs text-slate-200 truncate">
               <CalendarClock className="h-3 w-3 shrink-0 text-gold-400" />
-              <span className="truncate">{nextEvent ? nextEvent.category : 'None scheduled'}</span>
+              <span className="truncate">{nextEvent ? nextEvent.category : calendarAvailable ? 'None scheduled' : 'Calendar unavailable'}</span>
             </div>
           </div>
         </div>
@@ -449,7 +422,7 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
             <div className="flex items-center justify-between font-semibold">
               <span className={`inline-flex items-center gap-1.5 ${riskCheck.allowed ? 'text-emerald-300' : 'text-red-300'}`}>
                 {riskCheck.allowed ? <ShieldCheck className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
-                {riskCheck.allowed ? 'Risk Gate Cleared' : `Blocked: ${riskCheck.reason}`}
+                {riskCheck.allowed ? 'Within manual budget (not verified)' : `Blocked: ${riskCheck.reason}`}
               </span>
               <span className="font-mono text-slate-200 tabular-nums">
                 {rrRatio.toFixed(2)}R
@@ -472,23 +445,24 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
           {!allChecklistPassed && (
             <div className="flex items-start gap-2 text-[11px] text-amber-300">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>Verify the remaining checklist gates above before entering live contracts.</span>
+              <span>Research only. The app cannot verify broker account limits, open exposure or an executable contract.</span>
             </div>
           )}
 
           <button
             type="submit"
+            disabled={!riskCheck.allowed}
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400"
           >
             {loggedNotice ? (
               <>
                 <CheckCircle2 className="h-4 w-4" />
-                Logged to Cloud Journal
+                Research setup logged
               </>
             ) : (
               <>
                 <Plus className="h-4 w-4" />
-                Log {contracts} × {symbol} Setup to Journal
+                Log {contracts} × {symbol} Research Setup
               </>
             )}
           </button>
@@ -499,3 +473,4 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
 };
 
 export default PreTradeDeskPanel;
+

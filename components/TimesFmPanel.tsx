@@ -132,7 +132,7 @@ const ForecastFanChart: React.FC<{ data: TimesFmTimeframeForecast }> = ({ data }
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto w-full min-w-[540px]"
         role="img"
-        aria-label={`TimesFM 2.5 forecast chart for XAU/USD ${data.interval}`}
+        aria-label={`TimesFM 2.5 forecast chart for COMEX GC=F ${data.interval}`}
       >
         {geometry.gridLevels.map((g, idx) => (
           <g key={idx}>
@@ -331,7 +331,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
           <div className="flex flex-wrap items-center gap-2">
             <Activity className="h-4 w-4 text-gold-400" />
             <h2 className="font-display text-base font-semibold text-slate-100">
-              TimesFM 2.5 Gold Forecast
+              TimesFM 2.5 COMEX Forecast
             </h2>
             <span className="font-mono text-[11px] text-slate-400">
               200M Params · Boyapati13/timesfm
@@ -392,7 +392,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
             </button>
           </div>
           <p className="text-[11px] text-slate-500">
-            Supports either the scheduled GitHub <code className="text-slate-300">timesfm-data/forecast.json</code> feed or your self-hosted <code className="text-slate-300">timesfm_service/server.py</code> endpoint.
+            Trading-bar horizons (not calendar-time predictions). Supports either the scheduled GitHub <code className="text-slate-300">timesfm-data/forecast.json</code> feed or your self-hosted <code className="text-slate-300">timesfm_service/server.py</code> endpoint.
           </p>
         </div>
       )}
@@ -412,7 +412,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
           </div>
           <p className="text-xs leading-relaxed text-slate-300">
             {isNotPublished
-              ? 'This app never displays fake model predictions. Push the new workflow to GitHub, then open Actions → "Run TimesFM 2.5 Gold Forecast" → Run workflow. Once finished, live q10/q50/q90 forecasts will appear automatically here and inside your Android APK every hour.'
+              ? 'This app never displays fake model predictions. Push the new workflow to GitHub, then open Actions → "Run TimesFM 2.5 COMEX Forecast" → Run workflow. Once finished, COMEX q10/q50/q90 research forecasts will appear automatically here and inside your Android APK every hour.'
               : error}
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -541,3 +541,4 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
 };
 
 export default TimesFmPanel;
+

@@ -32,6 +32,7 @@ function isValidForecastPayload(data: unknown): data is TimesFmForecastResponse 
   if (!data || typeof data !== 'object') return false;
   const obj = data as Partial<TimesFmForecastResponse>;
   return (
+    obj.asset === 'GC=F' && obj.marketSource === 'COMEX_PUBLIC' && obj.horizonMode === 'trading-bars' &&
     typeof obj.updatedAt === 'string' &&
     typeof obj.model === 'string' &&
     !!obj.timeframes &&
@@ -44,6 +45,7 @@ function isValidBacktestPayload(data: unknown): data is TimesFmBacktestResponse 
   if (!data || typeof data !== 'object') return false;
   const obj = data as Partial<TimesFmBacktestResponse>;
   return (
+    obj.asset === 'GC=F' && obj.marketSource === 'COMEX_PUBLIC' &&
     typeof obj.updatedAt === 'string' &&
     typeof obj.model === 'string' &&
     !!obj.timeframes &&
@@ -76,7 +78,7 @@ export async function fetchTimesFmForecast(
 
   const data = await res.json();
   if (!isValidForecastPayload(data)) {
-    throw new Error('TimesFM endpoint returned an invalid forecast payload.');
+    throw new Error('TimesFM COMEX forecast not published or invalid; previous proxy forecasts are rejected.');
   }
   return data;
 }
@@ -102,7 +104,8 @@ export async function fetchTimesFmBacktest(
 
   const data = await res.json();
   if (!isValidBacktestPayload(data)) {
-    throw new Error('TimesFM backtest feed returned invalid JSON.');
+    throw new Error('TimesFM COMEX backtest not published or invalid; previous proxy results are rejected.');
   }
   return data;
 }
+

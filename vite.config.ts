@@ -50,7 +50,7 @@ export default defineConfig({
         name: 'Aurum Gold Desk',
         short_name: 'AurumGold',
         description:
-          'Standalone Gold (XAU/USD) trading desk with live buy/sell signals, 7-gate formula, live RSS news alerts, backtester, TradingView charts, and risk journal.',
+          'COMEX Gold Futures research desk with delayed futures analysis, 7-gate formula, live RSS news alerts, backtester, TradingView charts, and risk journal.',
         start_url: '/',
         scope: '/',
         display: 'standalone',
@@ -132,3 +132,4 @@ export default defineConfig({
     },
   },
 });
+

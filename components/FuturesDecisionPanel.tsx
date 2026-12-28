@@ -22,7 +22,6 @@ import {
   GoldEventReactionResponse,
   GoldFuturesScannerResponse,
   GoldFuturesSignal,
-  LiveSignal,
   NinjaTraderGoldFeed,
   NinjaTraderStatus,
   SignalVerdict,
@@ -31,7 +30,7 @@ import {
 interface FuturesDecisionPanelProps {
   selectedInterval: string;
   onSelectInterval: (intervalKey: string) => void;
-  onSendFuturesToCalculator: (signal: LiveSignal) => void;
+  onSendFuturesToCalculator: () => void;
   onOpenChart: (asset: AssetSymbol) => void;
   onSummaryChange?: (summary: {
     price: number;
@@ -134,6 +133,8 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
       setEventStudy(eventsResp);
     } catch (err: any) {
       setFuturesError(err?.message || 'Unable to load COMEX Gold Futures data.');
+      setFuturesScan(null);
+      setEventStudy(null);
     } finally {
       setLoadingFutures(false);
       setLoadingEvents(false);
@@ -281,38 +282,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
     await loadBrokerAndFeed(ntEnv, selectedInterval);
   };
 
-  const handleSendToRisk = () => {
-    if (!activeFutures) return;
-    const target = ntFeed?.analysis && ntStatus?.connected ? ntFeed.analysis : activeFutures;
-    const mapped: LiveSignal = {
-      asset: 'XAUUSD',
-      symbolLabel: activeFutures.symbolLabel,
-      dataSource: activeFutures.dataSource,
-      interval: activeFutures.interval,
-      intervalKey: activeFutures.intervalKey,
-      updatedAt: activeFutures.updatedAt,
-      candleCloseAt: activeFutures.candleCloseAt,
-      candleClose: activeFutures.candleClose,
-      quoteObservedAt: activeFutures.quoteObservedAt,
-      quotePrice: target.levels.entry,
-      price: target.levels.entry,
-      changePct24h: activeFutures.changePct24h,
-      high24h: activeFutures.high24h,
-      low24h: activeFutures.low24h,
-      volume24h: activeFutures.volume24h,
-      verdict: target.verdict,
-      direction: target.direction,
-      score: target.score,
-      confidence: target.confidence,
-      regime: target.regime,
-      matchedStrategy: target.matchedStrategy,
-      levels: target.levels,
-      indicators: target.indicators,
-      macro: null,
-      factors: target.factors,
-    };
-    onSendFuturesToCalculator(mapped);
-  };
+  const handleSendToRisk = () => { if (activeFutures) onSendFuturesToCalculator(); };
 
   const tone = activeFutures ? verdictTone(activeFutures.verdict) : verdictTone('NEUTRAL');
   const callbackPreview =
@@ -417,7 +387,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
             To stream live Bid/Ask ticks, Depth of Market (DOM), and broker candles from your NinjaTrader / Tradovate account, register your OAuth callback{' '}
             <code className="font-mono text-slate-200">{callbackPreview}</code> inside NinjaTrader Web Settings → API Access, set{' '}
             <code className="font-mono text-slate-200">NINJATRADER_CLIENT_ID</code> &amp;{' '}
-            <code className="font-mono text-slate-200">NINJATRADER_CLIENT_SECRET</code> in Settings → Secrets, and click Connect above. Meanwhile, full live COMEX Gold Futures (<strong className="text-slate-200">GC=F</strong>) OHLCV analysis runs below.
+            <code className="font-mono text-slate-200">NINJATRADER_CLIENT_SECRET</code> in Settings → Secrets, and click Connect above. Meanwhile, delayed public COMEX Gold Futures (<strong className="text-slate-200">GC=F</strong>) OHLCV analysis runs below.
           </div>
         )}
 
@@ -588,15 +558,11 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
-                <div className="text-[11px] text-slate-500">Futures vs Spot Proxy Basis</div>
+                <div className="text-[11px] text-slate-500">Public GC=F quote age</div>
                 <div className="mt-1 font-mono text-base font-semibold text-slate-100 tabular-nums">
-                  {activeFutures.basisUsd !== null
-                    ? `${activeFutures.basisUsd >= 0 ? '+' : ''}$${activeFutures.basisUsd.toFixed(2)}`
-                    : '—'}
+                  {activeFutures.marketStatus?.quoteDelaySeconds ?? '—'}s at retrieval
                 </div>
-                <div className="font-mono text-[11px] text-slate-400 tabular-nums">
-                  PAXG Spot: ${fmtPrice(activeFutures.spotProxyPrice)} ({activeFutures.basisPct !== null ? `${activeFutures.basisPct >= 0 ? '+' : ''}${activeFutures.basisPct.toFixed(2)}%` : '—'})
-                </div>
+                <div className="font-mono text-[11px] text-amber-300">Delayed · research only</div>
               </div>
 
               <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
@@ -635,11 +601,11 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
                 className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap shrink-0"
               >
                 <Calculator className="h-3.5 w-3.5" />
-                Size Setup in Futures Gate
+                Estimate Futures Contract Risk
               </button>
               <button
                 type="button"
-                onClick={() => onOpenChart('XAUUSD')}
+                onClick={() => onOpenChart('GC=F')}
                 className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] px-4 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.05] whitespace-nowrap shrink-0"
               >
                 <LineChart className="h-3.5 w-3.5" />
@@ -925,3 +891,4 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
 };
 
 export default FuturesDecisionPanel;
+

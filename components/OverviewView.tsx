@@ -3,7 +3,8 @@ import TradingViewWidget from './TradingViewWidget';
 import { ChartSymbolId } from '../types';
 
 const CHART_SYMBOLS: Array<{ id: ChartSymbolId; label: string }> = [
-  { id: 'OANDA:XAUUSD', label: 'Gold · XAU/USD' },
+  { id: 'COMEX:GC1!', label: 'COMEX Gold · continuous futures' },
+  { id: 'OANDA:XAUUSD', label: 'Spot gold comparison · XAU/USD' },
   { id: 'TVC:DXY', label: 'US Dollar · DXY' },
   { id: 'TVC:US10Y', label: 'US 10Y Yield' },
   { id: 'OANDA:XAGUSD', label: 'Silver · XAG/USD' },
@@ -19,7 +20,7 @@ const TIMEFRAMES = [
 ];
 
 const OverviewView: React.FC = () => {
-  const [chartSymbol, setChartSymbol] = useState<ChartSymbolId>('OANDA:XAUUSD');
+  const [chartSymbol, setChartSymbol] = useState<ChartSymbolId>('COMEX:GC1!');
   const [interval, setInterval] = useState<string>('240');
 
   return (
@@ -66,3 +67,4 @@ const OverviewView: React.FC = () => {
 };
 
 export default OverviewView;
+

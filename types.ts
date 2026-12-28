@@ -1,8 +1,9 @@
-export type AssetSymbol = 'XAUUSD';
+export type AssetSymbol = 'XAUUSD' | 'GC=F';
 
 export type NavSection = 'SIGNALS' | 'OVERVIEW' | 'BACKTEST' | 'RISK';
 
 export type ChartSymbolId =
+  | 'COMEX:GC1!'
   | 'OANDA:XAUUSD'
   | 'TVC:DXY'
   | 'TVC:US10Y'
@@ -83,6 +84,7 @@ export interface SignalLevels {
 }
 
 export interface LiveSignal {
+  sourceType?: 'COMEX_PUBLIC' | 'NINJATRADER_MCP';
   asset: AssetSymbol;
   symbolLabel: string;
   dataSource: string;
@@ -137,6 +139,9 @@ export interface LiveSignal {
 }
 
 export interface MarketStatus {
+  executionEligible?: boolean;
+  brokerVerified?: boolean;
+  quoteDelaySeconds?: number;
   isSpotOpen: boolean;
   isWeekendClosed: boolean;
   isMacroStale: boolean;
@@ -280,7 +285,7 @@ export interface TimesFmHistoryPoint {
 
 export interface TimesFmForecastPoint {
   step: number;
-  time: string;
+  time: string | null;
   mean: number;
   q10: number;
   q50: number;
@@ -294,7 +299,7 @@ export interface TimesFmTimeframeForecast {
   horizonBars: number;
   lastClose: number;
   lastCandleTime: string;
-  targetTime: string;
+  targetTime: string | null;
   targetPrice: number;
   targetQ10: number;
   targetQ90: number;
@@ -307,6 +312,8 @@ export interface TimesFmTimeframeForecast {
 }
 
 export interface TimesFmForecastResponse {
+  marketSource: 'COMEX_PUBLIC';
+  horizonMode: 'trading-bars';
   updatedAt: string;
   asset: AssetSymbol;
   symbolLabel: string;
@@ -362,6 +369,7 @@ export interface TimesFmBacktestInterval {
 }
 
 export interface TimesFmBacktestResponse {
+  marketSource: 'COMEX_PUBLIC';
   updatedAt: string;
   asset: AssetSymbol;
   symbolLabel: string;
@@ -450,7 +458,7 @@ export interface NinjaTraderStatus {
   status: string;
 }
 
-export interface GoldFuturesSignal {
+export interface GoldFuturesSignal extends LiveSignal {
   instrument: string;
   symbolLabel: string;
   dataSource: string;

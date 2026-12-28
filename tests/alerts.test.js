@@ -61,14 +61,22 @@ test('forming/unconfirmed or chased quote cannot be a ready trade', () => {
   }
 });
 
-test('confirmed alerts do not repeat until state changes; raw verdicts are not alerts', () => {
+test('legacy proxy and public COMEX responses never generate confirmed trade alerts', () => {
   const scan = scanner();
-  const first = collectConfirmedAlerts(scan, {}, 70, now);
-  assert.equal(first.alerts.length, 5);
-  assert.equal(collectConfirmedAlerts(scan, first.state, 70, now).alerts.length, 0);
-  assert.equal(collectConfirmedAlerts(scan, {}, 101, now).alerts.length, 0);
-  assert.equal(collectConfirmedAlerts({ ...scan, updatedAt: iso(now - 100_000) }, {}, 70, now).alerts.length, 0);
-  assert.equal(collectConfirmedAlerts({ updatedAt: iso(now), assets: [{asset:'XAUUSD',timeframes:[{intervalKey:'15m',verdict:'BUY'}]}] }, {}, 70, now).alerts.length, 0);
+  assert.equal(collectConfirmedAlerts(scan, {}, 70, now).alerts.length, 0);
+  const publicScan = { ...scan, assets: [{ asset:'GC=F', timeframes:scan.assets[0].timeframes.map(c=>({...c,signal:{...c.signal,asset:'GC=F',sourceType:'COMEX_PUBLIC',marketStatus:{...c.signal.marketStatus,executionEligible:false,brokerVerified:false}}})) }] };
+  const signal=publicScan.assets[0].timeframes[1].signal;
+  const result=evaluateSignalFormula(signal,publicScan,now);
+  assert.equal(result.actionable,false);
+  assert.match(buildSignalMessage(signal,result),/COMEX GC=F delayed research/);
+  const batch=collectConfirmedAlerts(publicScan,{},70,now);
+  assert.equal(batch.alerts.length,0);
+  assert.ok(Object.values(batch.state).every(t=>t==='HOLD'));
+  // Mislabelled "eligible" public quotes are still rejected.
+  signal.marketStatus.executionEligible=true;
+  signal.marketStatus.brokerVerified=true;
+  assert.equal(collectConfirmedAlerts(publicScan,{},70,now).alerts.length,0);
+  assert.equal(evaluateSignalFormula(signal,publicScan,now).actionable,false);
 });
 
 test('short signal confirms only below EMA and with a valid short stop', () => {
@@ -79,3 +87,4 @@ test('short signal confirms only below EMA and with a valid short stop', () => {
   assert.equal(evaluateSignalFormula(s, scan, now).actionable, true);
   assert.equal(evaluateSignalFormula({ ...s, quotePrice:3600 }, scan, now).actionable, false);
 });
+

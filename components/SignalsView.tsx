@@ -41,7 +41,6 @@ import { toSafeFirestoreId } from '../services/firebase';
 import {
   AssetSymbol,
   JournalTrade,
-  LiveSignal,
   NewsAlertsSummary,
   PersonalAccountSettings,
   ScannerResponse,
@@ -55,7 +54,6 @@ interface SignalsViewProps {
   alertLog: SignalAlertEntry[];
   onRecordAlert: (entry: SignalAlertEntry) => void;
   onClearAlertLog: () => void;
-  onSendSignalToCalculator: (signal: LiveSignal) => void;
   onOpenChart: (asset: AssetSymbol) => void;
   settings: PersonalAccountSettings;
   onUpdateSettings: (patch: Partial<PersonalAccountSettings>) => void;
@@ -63,9 +61,9 @@ interface SignalsViewProps {
 }
 
 const POLL_OPTIONS: Array<{ label: string; ms: number }> = [
-  { label: '10s', ms: 10000 },
   { label: '30s', ms: 30000 },
   { label: '60s', ms: 60000 },
+  { label: '120s', ms: 120000 },
   { label: 'Manual', ms: 0 },
 ];
 
@@ -120,15 +118,14 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   alertLog,
   onRecordAlert,
   onClearAlertLog,
-  onSendSignalToCalculator,
   onOpenChart,
   settings,
   onUpdateSettings,
   onAddTrade,
 }) => {
-  const activeAsset: AssetSymbol = 'XAUUSD';
+  const activeAsset: AssetSymbol = 'GC=F';
   const [selectedInterval, setSelectedInterval] = useState<string>('15m');
-  const [pollMs, setPollMs] = useState<number>(10000);
+  const [pollMs, setPollMs] = useState<number>(60000);
   const [audioSettings, setAudioSettings] = useState<AlertSoundSettings>(() => ({
     ...loadAlertSoundSettings(),
     enabled: settings.alertsEnabled,
@@ -231,7 +228,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             tp2: sig.levels.tp2, confirmed: true, candleCloseAt: sig.candleCloseAt,
             dispatchScore: alert.result.dispatchScore,
           });
-          setLastTriggeredNotice(`Confirmed ${alert.direction} proxy setup · ${sig.interval} · ${alert.result.dispatchScore}/100. Verify broker price before trading.`);
+          setLastTriggeredNotice(`Confirmed ${alert.direction} futures setup · ${sig.interval} · ${alert.result.dispatchScore}/100. Verify broker price before trading.`);
           if (audioCfg.enabled && !played) {
             playCustomAlertSound(alert.direction, audioCfg);
             played = true;
@@ -239,7 +236,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
         }
         if (played || batch.alerts.length) window.setTimeout(() => setLastTriggeredNotice(null), 8000);
       } catch (err: any) {
-        setError(err?.message || 'Unable to fetch real-time market signals.');
+        setError(err?.message || 'Unable to fetch COMEX market data.');
         setScanner(null); // Never show cached trade levels as current after a failed scan.
       } finally {
         busy.current = false;
@@ -280,21 +277,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   const handleTestAlert = async () => {
     await unlockAudioContext();
     await playCustomAlertSound('BUY', audioSettings);
-    onRecordAlert({
-      id: `test_${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      asset: 'XAUUSD',
-      interval: selectedInterval,
-      verdict: 'STRONG BUY',
-      score: 85,
-      price: liveSignal?.price || 3650,
-      strategy: 'Test Signal Alert Trigger',
-      stopLoss: (liveSignal?.price || 3650) - 20,
-      tp2: (liveSignal?.price || 3650) + 50,
-      confirmed: true,
-      dispatchScore: 85,
-    });
-    setLastTriggeredNotice('Test Alert triggered successfully! Audio chime played & added to log.');
+    setLastTriggeredNotice('Audio test played. No trade alert was generated or logged.');
     window.setTimeout(() => setLastTriggeredNotice(null), 5000);
   };
 
@@ -306,10 +289,10 @@ const SignalsView: React.FC<SignalsViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-100">
-            Real-Time Gold Signals
+            COMEX Gold Futures Signals
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Automated multi-factor analysis on live Gold OHLCV candles (PAXG proxy), SMC structure, and DXY/US10Y macro flows.
+            Automated multi-factor analysis of completed COMEX GC=F candles, SMC structure and DXY/US10Y. Public delayed research; no proxy or executable quote.
           </p>
         </div>
 
@@ -365,7 +348,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
           <button
             onClick={handleTestAlert}
-            title="Test alert audio chime and record test log entry"
+            title="Test audio only (no trade alert)"
             className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-xs font-medium text-gold-300 transition-colors hover:bg-gold-500/20 whitespace-nowrap shrink-0"
           >
             <Volume2 className="h-3.5 w-3.5" />
@@ -404,7 +387,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                     : 'bg-white/[0.1] text-slate-300'
               }`}
             >
-              {liveSignal.verdict.includes('BUY') ? 'BUY' : liveSignal.verdict.includes('SELL') ? 'SELL' : 'HOLD'}
+              RESEARCH
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -466,7 +449,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
       )}
 
       {liveSignal?.marketStatus &&
-        (!liveSignal.marketStatus.isSpotOpen || liveSignal.marketStatus.isMacroStale) && (
+        (liveSignal.marketStatus.executionEligible !== true || !liveSignal.marketStatus.isSpotOpen || liveSignal.marketStatus.isMacroStale) && (
           <div className="flex flex-col gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.08] px-5 py-3.5 text-sm text-amber-100">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-medium text-amber-300">
@@ -480,16 +463,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                     {liveSignal.marketStatus.lastMacroTimestamp.slice(0, 16).replace('T', ' ')} UTC
                   </span>
                 )}
-                {liveSignal.marketStatus.proxyGapUsd !== null &&
-                  liveSignal.marketStatus.proxyGapPct !== null && (
-                    <span>
-                      PAXG vs GC=F gap:{' '}
-                      {liveSignal.marketStatus.proxyGapUsd >= 0 ? '+' : ''}$
-                      {liveSignal.marketStatus.proxyGapUsd.toFixed(2)} (
-                      {liveSignal.marketStatus.proxyGapPct >= 0 ? '+' : ''}
-                      {liveSignal.marketStatus.proxyGapPct.toFixed(2)}%)
-                    </span>
-                  )}
+                <span>Provider quote: {liveSignal.quoteObservedAt ? new Date(liveSignal.quoteObservedAt).toLocaleString('en-GB', {timeZone:'Europe/Malta'}) + ' Malta' : 'unavailable'} · age {liveSignal.marketStatus.quoteDelaySeconds ?? '—'}s at retrieval</span>
               </div>
             </div>
             <p className="text-xs leading-relaxed text-amber-100/80">
@@ -508,7 +482,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           <div className="font-mono text-xs text-slate-400 tabular-nums">
             {scanner?.updatedAt
               ? `Synced ${new Date(scanner.updatedAt).toISOString().slice(11, 19)} UTC`
-              : 'Connecting to live feeds...'}
+              : 'Connecting to COMEX public feed...'}
           </div>
         </div>
 
@@ -526,9 +500,9 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             </thead>
             <tbody className="divide-y divide-white/[0.06]">
               {isLoading && !scanner
-                ? ['XAUUSD'].map((a) => (
+                ? ['GC=F'].map((a) => (
                     <tr key={a}>
-                      <td className="px-5 py-4 font-semibold text-gold-400">XAU/USD</td>
+                      <td className="px-5 py-4 font-semibold text-gold-400">COMEX GC=F</td>
                       {[0, 1, 2, 3, 4].map((i) => (
                         <td key={i} className="px-3 py-3">
                           <div className="h-14 rounded-lg bg-white/[0.04] animate-pulse" />
@@ -543,7 +517,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                           Gold
                         </div>
                         <div className="font-mono text-[11px] text-slate-500">
-                          XAU/USD
+                          COMEX GC=F
                         </div>
                       </td>
                       {row.timeframes.map((cell) => {
@@ -826,12 +800,11 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                 Open Pre-Trade Desk
               </button>
               <button
-                disabled={!formulaResult?.actionable}
-                onClick={() => { if (evaluateSignalFormula(liveSignal, scanner).actionable) onSendSignalToCalculator(liveSignal); }}
+                onClick={() => setActiveTab('PRE_TRADE')}
                 className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.08] whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Calculator className="h-3.5 w-3.5" />
-                Risk Calculator
+                Futures Risk Estimate
               </button>
               <button
                 onClick={handleCopySignal}
@@ -859,7 +832,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             <div className="space-y-4">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-100">
-                  Indicative Proxy Levels ({liveSignal.direction})
+                  Indicative Futures Levels ({liveSignal.direction})
                 </h2>
                 <p className="text-xs text-slate-400">
                   Volatility-adjusted via ATR(14) ={' '}
@@ -1033,7 +1006,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             <div className="space-y-2 rounded-lg border border-gold-500/25 bg-[#0b0e12] p-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-gold-300">
-                  Formatted Ready-to-Send Alert (Telegram / WhatsApp / Discord)
+                  Formatted Research Status (Telegram / WhatsApp / Discord)
                 </span>
                 <button
                   onClick={handleCopySignal}
@@ -1071,7 +1044,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
         <FuturesDecisionPanel
           selectedInterval={selectedInterval}
           onSelectInterval={setSelectedInterval}
-          onSendFuturesToCalculator={onSendSignalToCalculator}
+          onSendFuturesToCalculator={() => setActiveTab('PRE_TRADE')}
           onOpenChart={onOpenChart}
           onSummaryChange={setFuturesSummary}
         />
@@ -1209,7 +1182,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                         {new Date(entry.timestamp).toISOString().slice(11, 19)}
                       </td>
                       <td className="px-5 py-3 font-mono font-semibold text-gold-400 whitespace-nowrap">
-                        XAU/USD · {entry.interval}
+                        COMEX GC=F · {entry.interval}
                       </td>
                       <td className={`px-5 py-3 font-bold whitespace-nowrap ${tone.text}`}>
                         {entry.confirmed ? 'Confirmed' : 'Legacy watch'} · {entry.verdict} ({entry.score > 0 ? '+' : ''}
@@ -1238,3 +1211,4 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 };
 
 export default SignalsView;
+

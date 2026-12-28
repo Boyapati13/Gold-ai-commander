@@ -37,7 +37,7 @@ network or CORS restrictions.
   (default 60 seconds; minimum 30, maximum 300 seconds).
   Set these as private server environment variables, never in the frontend or
   committed source. Create your bot and start a chat with it before setting
-  the target chat ID. The monitor sends confirmed setup alerts and selected
+  the target chat ID. The monitor blocks unverified trade alerts and sends selected
   USD event reminders up to 15 minutes before release. Nothing is sent unless
   both Telegram settings are present. Deduplication is in memory on the
   hosted monitor; restarting it may repeat a still-active alert.
@@ -46,16 +46,24 @@ network or CORS restrictions.
 
 ### Market data
 
-Technical analysis uses Binance PAXGUSDT completed candles; DXY, US 10Y and
-COMEX are macro snapshots from Yahoo Finance. PAXG is a **gold-token proxy**, not
-a tradable CFD or futures quote for your broker. The app blocks dispatch on
-expired/missing snapshots and excessive PAXG/COMEX basis. Normal Chicago futures
-session hours are considered; exchange holidays and broker-specific market
-hours must be verified independently. It does not claim exchange-grade feeds.
+The primary scanner, signal calculations, event research, chart and TimesFM
+jobs use COMEX rolling futures (Yahoo Finance `GC=F`). All five scanner timeframes
+require at least 200 completed, valid OHLC bars; quote timestamps are provider
+timestamps, not generated locally. 4-hour bars are UTC-aggregated from hourly
+bars with real session gaps preserved. No crypto token or spot replacement is
+used. PAXG remains an explicitly selected historical backtest comparison only.
 
-TimesFM is a separate forecasting context, not a calibrated probability or
-a prerequisite for a technical signal. Its historical PAXG results are
-experimental and do not establish profitability.
+**Public GC=F is delayed research, not a licensed real-time GC/MGC contract feed.**
+A directional score or indicative entry is not an executable alert. Confirmed
+trade dispatch is blocked; calendar/news notifications remain independent. The
+read-only NinjaTrader connection panel is separate and does not authenticate
+the main execution gate. The pre-trade desk estimates integer GC/MGC contracts
+against manual settings; no broker account, drawdown or exposure is certified.
+The standalone spot calculator remains separate from futures risk sizing.
+
+TimesFM runs on completed COMEX bars, forecasts trading-bar horizons instead
+of invented wall-clock timestamps, rejects legacy proxy results, and remains
+experimental. The walk-forward results do not prove profitability.
 
 ### Economic calendar
 

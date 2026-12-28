@@ -1,5 +1,5 @@
 import { fetchRecentEconomicReleases, formatChicagoSession, formatMaltaTime } from '../economicCalendar.js';
-import { fetchYahooFuturesCandles } from '../signalEngine.js';
+import { fetchHistoricalFuturesCandles } from '../historicalFutures.js';
 
 // Research only. Input timestamps are UTC epoch milliseconds.
 // Observations must be point-in-time quotes for one explicit futures contract.
@@ -237,8 +237,8 @@ export function buildEventReactionStudy({
 export async function computeLiveGoldEventReactions(lookbackDays = 30) {
   const [recentCal, fut5m, fut15m] = await Promise.all([
     fetchRecentEconomicReleases(lookbackDays),
-    fetchYahooFuturesCandles('GC=F', '5m').catch(() => null),
-    fetchYahooFuturesCandles('GC=F', '15m').catch(() => null),
+    fetchHistoricalFuturesCandles('5m', 15000).catch(() => null),
+    fetchHistoricalFuturesCandles('15m', 15000).catch(() => null),
   ]);
 
   const quotes5m = fut5m?.candles
@@ -267,3 +267,4 @@ export async function computeLiveGoldEventReactions(lookbackDays = 30) {
     ...study,
   };
 }
+

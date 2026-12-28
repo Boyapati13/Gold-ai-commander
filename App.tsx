@@ -13,12 +13,11 @@ import { useCloudSync } from './hooks/useCloudSync';
 import {
   AssetSymbol,
   CalculatorPrefill,
-  LiveSignal,
   NavSection,
 } from './types';
 
 const SECTION_TITLES: Record<NavSection, string> = {
-  SIGNALS: 'Live Signals',
+  SIGNALS: 'Futures Research',
   OVERVIEW: 'Chart',
   BACKTEST: 'Backtester',
   RISK: 'Risk & Journal',
@@ -31,18 +30,6 @@ const App: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const updater = useAppUpdater();
   const cloud = useCloudSync();
-
-  const handleSendSignalToCalculator = (signal: LiveSignal) => {
-    setCalculatorPrefill({
-      asset: 'XAUUSD',
-      strategy: signal.matchedStrategy,
-      direction: signal.direction,
-      entryPrice: signal.levels.entry,
-      stopLoss: signal.levels.stopLoss,
-      takeProfit: signal.levels.tp2,
-    });
-    setActiveSection('RISK');
-  };
 
   const openTradeCount = cloud.trades.filter((t) => t.status === 'OPEN').length;
 
@@ -77,7 +64,7 @@ const App: React.FC = () => {
                 /
               </span>
               <span className="hidden font-mono text-xs font-medium text-gold-400 sm:inline whitespace-nowrap">
-                XAU/USD
+                COMEX GC=F
               </span>
             </div>
           </div>
@@ -138,7 +125,6 @@ const App: React.FC = () => {
               alertLog={cloud.alertLog}
               onRecordAlert={cloud.recordAlert}
               onClearAlertLog={cloud.clearAlertLog}
-              onSendSignalToCalculator={handleSendSignalToCalculator}
               onOpenChart={() => setActiveSection('OVERVIEW')}
               settings={cloud.settings}
               onUpdateSettings={cloud.updateSettings}
@@ -171,3 +157,4 @@ const App: React.FC = () => {
 };
 
 export default App;
+

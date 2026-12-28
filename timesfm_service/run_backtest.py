@@ -1,4 +1,4 @@
-"""Zero-leakage walk-forward backtester for Boyapati13/timesfm (TimesFM 2.5 200M) on Gold (PAXGUSDT).
+"""Zero-leakage walk-forward backtester for Boyapati13/timesfm (TimesFM 2.5 200M) on COMEX GC=F.
 
 At each rolling window step t, feeds strictly past closed candles [t-context:t] into TimesFM 2.5,
 evaluates predicted q50 direction & q10..q90 band coverage against realized price at t+horizon,
@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,11 +17,7 @@ from typing import Any
 import numpy as np
 
 from run_forecast import load_timesfm_model
-
-BINANCE_KLINES_URLS = [
-    "https://data-api.binance.vision/api/v3/klines",
-    "https://api.binance.com/api/v3/klines",
-]
+from comex_history import fetch_comex_closes
 
 BACKTEST_CONFIGS: dict[str, dict[str, Any]] = {
     "1h": {
@@ -42,30 +37,6 @@ BACKTEST_CONFIGS: dict[str, dict[str, Any]] = {
 }
 
 
-def fetch_paxg_history(interval: str, limit: int) -> tuple[list[float], list[int]]:
-    capped = min(1000, max(128, limit))
-    last_err: Exception | None = None
-    rows = None
-    for base in BINANCE_KLINES_URLS:
-        url = f"{base}?symbol=PAXGUSDT&interval={interval}&limit={capped}"
-        req = urllib.request.Request(url, headers={"User-Agent": "AurumGoldDesk-TimesFM-Backtest/1.0"})
-        try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                rows = json.loads(resp.read().decode("utf-8"))
-            if isinstance(rows, list) and len(rows) >= 280:
-                break
-        except Exception as exc:
-            last_err = exc
-            print(f"Warn: failed fetching {base} ({interval}): {exc}", file=sys.stderr)
-            rows = None
-    if not isinstance(rows, list) or len(rows) < 280:
-        raise RuntimeError(f"Insufficient history for {interval}: {last_err or 'no data'}")
-    closed_rows = rows[:-1]
-    closes = [float(r[4]) for r in closed_rows]
-    timestamps_ms = [int(r[0]) for r in closed_rows]
-    return closes, timestamps_ms
-
-
 def backtest_interval(
     interval_key: str,
     model: Any,
@@ -79,7 +50,7 @@ def backtest_interval(
     threshold_pct = float(cfg["threshold_pct"])
 
     needed = context + requested_windows * horizon + 10
-    closes, timestamps_ms = fetch_paxg_history(interval_key, limit=needed)
+    closes, timestamps_ms = fetch_comex_closes(interval_key, limit=needed)
 
     # Build non-overlapping out-of-sample cut indices ending strictly before the final candle
     max_windows = (len(closes) - context) // horizon
@@ -233,7 +204,7 @@ def backtest_interval(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Walk-forward backtest TimesFM 2.5 on Gold (PAXGUSDT).")
+    parser = argparse.ArgumentParser(description="Walk-forward backtest TimesFM 2.5 on COMEX GC=F.")
     parser.add_argument("--output", default="backtest.json", help="Output JSON path.")
     parser.add_argument("--intervals", default="1h,4h", help="Comma-separated intervals (1h,4h).")
     parser.add_argument("--fee", type=float, default=0.08, help="Round-trip fee percent.")
@@ -248,11 +219,12 @@ def main() -> int:
 
     payload = {
         "updatedAt": datetime.now(timezone.utc).isoformat(),
-        "asset": "XAUUSD",
-        "symbolLabel": "XAU/USD (PAXGUSDT proxy)",
+        "asset": "GC=F",
+        "marketSource": "COMEX_PUBLIC",
+        "symbolLabel": "COMEX GC=F (delayed rolling futures research)",
         "model": "google/timesfm-2.5-200m-pytorch",
         "sourceRepo": "https://github.com/Boyapati13/timesfm",
-        "methodology": "Zero-leakage non-overlapping walk-forward evaluation on closed candles (fees deducted).",
+        "methodology": "Non-overlapping close-to-close research windows on completed rolling futures bars (simplified percentage fees). Not executable contract returns or prop-firm simulation.",
         "timeframes": results,
     }
     out_path = Path(args.output)
@@ -264,3 +236,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

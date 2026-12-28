@@ -152,7 +152,7 @@ const TimesFmBacktestSection: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-slate-400">
-            Tests real <code className="text-slate-300">TimesFM_2p5_200M_torch</code> directional hit rate, q10–q90 calibration, and simulated fee-adjusted returns on past closed Gold candles.
+            Tests real <code className="text-slate-300">TimesFM_2p5_200M_torch</code> directional hit rate, q10–q90 calibration, and simulated fee-adjusted returns on past completed COMEX GC=F bars (rolling series; not executable contract returns).
           </p>
         </div>
 
@@ -369,3 +369,4 @@ const TimesFmBacktestSection: React.FC = () => {
 };
 
 export default TimesFmBacktestSection;
+

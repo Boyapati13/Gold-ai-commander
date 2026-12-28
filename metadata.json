@@ -5,7 +5,7 @@
     "display-capture"
   ],
   "name": "Ai commander",
-  "description": "Professional Gold (XAU/USD) trading desk featuring verified multi-year backtesting, live signal scanner, session-box strategies, macro correlation monitor, risk calculator, and trade journal.",
+  "description": "COMEX GC=F futures research desk featuring historical backtesting, delayed market analysis, macro monitor, GC/MGC risk estimates, and trade journal.",
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]

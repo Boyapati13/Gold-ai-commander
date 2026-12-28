@@ -33,10 +33,10 @@ const NAV_ITEMS: Array<{
   description: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'SIGNALS', label: 'Live Signals', description: 'Formula, news & levels', icon: Activity },
+  { id: 'SIGNALS', label: 'Futures Research', description: 'Formula, news & levels', icon: Activity },
   { id: 'OVERVIEW', label: 'Chart', description: 'Gold, DXY & US10Y', icon: BarChart3 },
-  { id: 'BACKTEST', label: 'Backtester', description: 'Historical edge proof', icon: FlaskConical },
-  { id: 'RISK', label: 'Risk & Journal', description: 'Lot sizer & trade log', icon: Calculator },
+  { id: 'BACKTEST', label: 'Backtester', description: 'Historical strategy research', icon: FlaskConical },
+  { id: 'RISK', label: 'Risk & Journal', description: 'Spot sizer & trade log', icon: Calculator },
 ];
 
 const Sidebar: React.FC<SidebarProps> = ({
@@ -130,7 +130,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         <div className="border-t border-white/[0.08] px-4 py-4 space-y-2.5">
           <div className="flex items-center justify-between px-1 text-xs">
             <span className="text-slate-500">Market</span>
-            <span className="font-mono font-semibold text-gold-400">XAU/USD</span>
+            <span className="font-mono font-semibold text-gold-400">COMEX GC=F</span>
           </div>
           <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
             <span className="font-mono tabular-nums">
@@ -206,3 +206,4 @@ const Sidebar: React.FC<SidebarProps> = ({
 };
 
 export default Sidebar;
+

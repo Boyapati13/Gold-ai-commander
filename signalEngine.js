@@ -1,31 +1,17 @@
-// Quantitative real-time technical, SMC, and macro signal engine for Gold (XAU/USD)
-// Runs on genuine live OHLCV candles fetched from public exchange/market APIs.
+// COMEX GC=F technical research engine. Public rolling futures quotes are delayed, not executable.
+import { parseGoldFuturesHistory } from "./historicalFutures.js";
 
-const INTERVAL_MAP = {
-  '5m': { binance: '5m', yahoo: '5m', range: '5d', label: '5m' },
-  '15m': { binance: '15m', yahoo: '15m', range: '10d', label: '15m' },
-  '1h': { binance: '1h', yahoo: '1h', range: '1mo', label: '1H' },
-  '4h': { binance: '4h', yahoo: '1h', range: '3mo', label: '4H' },
-  '1d': { binance: '1d', yahoo: '1d', range: '1y', label: '1D' },
-};
+const INTERVAL_MAP = { '5m': {label:'5m'}, '15m': {label:'15m'}, '1h': {label:'1H'}, '4h': {label:'4H'}, '1d': {label:'1D'} };
 
 export const SUPPORTED_INTERVALS = ['5m', '15m', '1h', '4h', '1d'];
 
 // Short-lived cache so rapid UI refreshes stay snappy and polite to upstream APIs
 const cache = new Map();
-const CACHE_TTL_MS = 10_000;
+const CACHE_TTL_MS = 30_000;
 const MACRO_TTL_MS = 30_000;
+const STALE_MACRO_HOURS = 4;
 
 const IS_BROWSER = typeof window !== 'undefined';
-const BINANCE_BASES = ['https://data-api.binance.vision', 'https://api.binance.com'];
-async function fetchBinance(path) {
-  let lastError;
-  for (const base of BINANCE_BASES) {
-    try { return await fetchJson(base + path); } catch (error) { lastError = error; }
-  }
-  throw lastError;
-}
-
 async function fetchJson(url, timeoutMs = 6000) {
   const options = {
     signal: AbortSignal.timeout(timeoutMs),
@@ -312,48 +298,6 @@ function detectSMC(candles, rsis) {
 
 // --- Live Market Data Fetchers ---
 
-async function fetchBinanceKlines(symbol, interval, limit = 220) {
-  const key = `kline:${symbol}:${interval}`;
-  const hit = getCached(key, CACHE_TTL_MS);
-  if (hit) return hit;
-
-  const raw = await fetchBinance(`/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`);
-  if (!Array.isArray(raw)) throw new Error('Invalid Binance candle data');
-  const candles = raw.map((row) => ({
-    time: Number(row[0]),
-    closeTime: Number(row[6]),
-    open: Number(row[1]),
-    high: Number(row[2]),
-    low: Number(row[3]),
-    close: Number(row[4]),
-    volume: Number(row[5]),
-  }));
-  const valid = candles.every(c => [c.time, c.closeTime, c.open, c.high, c.low, c.close, c.volume].every(Number.isFinite) && c.close > 0 && c.high >= c.low && c.closeTime > c.time);
-  if (!valid) throw new Error('Invalid Binance OHLCV values');
-  return setCached(key, candles);
-}
-
-async function fetchBinance24h(symbol) {
-  const key = `t24:${symbol}`;
-  const hit = getCached(key, CACHE_TTL_MS);
-  if (hit) return hit;
-
-  const raw = await fetchBinance(`/api/v3/ticker/24hr?symbol=${symbol}`);
-  const ticker = {
-    price: Number(raw.lastPrice),
-    observedAt: Number(raw.closeTime),
-    change24h: Number(raw.priceChange),
-    changePct24h: Number(raw.priceChangePercent),
-    high24h: Number(raw.highPrice),
-    low24h: Number(raw.lowPrice),
-    volume24h: Number(raw.quoteVolume),
-  };
-  if (!Number.isFinite(ticker.price) || ticker.price <= 0 || !Number.isFinite(ticker.observedAt)) throw new Error('Invalid Binance ticker');
-  return setCached(key, ticker);
-}
-
-const STALE_MACRO_HOURS = 4;
-
 function goldSessionStatus(now = new Date()) {
   const local = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/Chicago', weekday: 'short', hour: '2-digit', hourCycle: 'h23'
@@ -418,17 +362,18 @@ async function fetchYahooSnapshot(symbol) {
   }
 }
 
+let macroInFlight = null;
 async function fetchGoldMacro() {
   const key = 'gold_macro';
   const hit = getCached(key, MACRO_TTL_MS);
   if (hit) return hit;
-
-  const [dxy, us10y, comex] = await Promise.all([
+  if (macroInFlight) return macroInFlight;
+  macroInFlight = Promise.all([
     fetchYahooSnapshot('DX-Y.NYB'),
     fetchYahooSnapshot('^TNX'),
     fetchYahooSnapshot('GC=F'),
-  ]);
-  return setCached(key, { dxy, us10y, comex });
+  ]).then(([dxy,us10y,comex]) => setCached(key,{dxy,us10y,comex}));
+  try {return await macroInFlight;} finally {macroInFlight=null;}
 }
 
 // --- Core Signal Analysis & Level Generation ---
@@ -464,133 +409,41 @@ function selectStrategy(smc, bb, adx, emaAligned, rsi, verdict) {
   return 'Multi-Timeframe S/R Flip';
 }
 
-function intervalDurationMs(interval) {
-  switch (interval) {
-    case '5m': return 5 * 60_000;
-    case '15m': return 15 * 60_000;
-    case '1h': return 60 * 60_000;
-    case '4h': return 4 * 60 * 60_000;
-    case '1d': return 24 * 60 * 60_000;
-    default: return 15 * 60_000;
-  }
-}
-
-function resampleTo4h(candles) {
-  const buckets = new Map();
-  const fourHoursMs = 4 * 60 * 60_000;
-  for (const c of candles) {
-    const bucketStart = Math.floor(c.time / fourHoursMs) * fourHoursMs;
-    const prev = buckets.get(bucketStart);
-    if (!prev) {
-      buckets.set(bucketStart, {
-        time: bucketStart,
-        closeTime: bucketStart + fourHoursMs - 1,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-      });
-    } else {
-      prev.high = Math.max(prev.high, c.high);
-      prev.low = Math.min(prev.low, c.low);
-      prev.close = c.close;
-      prev.volume += c.volume;
-    }
-  }
-  return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
-}
-
 const YAHOO_BASES = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
 
+// Share exactly the same completed-bar validation as historical backtests.
 export async function fetchYahooFuturesCandles(symbol = 'GC=F', interval = '15m') {
+  if (symbol !== 'GC=F' || !SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported COMEX instrument or timeframe');
   const key = `yfut:${symbol}:${interval}`;
   const hit = getCached(key, CACHE_TTL_MS);
   if (hit) return hit;
-
-  const yahooIv = interval === '4h' ? '1h' : (INTERVAL_MAP[interval]?.yahoo || '15m');
-  const range =
-    interval === '5m' ? '5d'
-    : interval === '15m' ? '1mo'
-    : interval === '1h' ? '3mo'
-    : interval === '4h' ? '6mo'
-    : '2y';
-
-  let payload = null;
+  const yahooIv = interval === '4h' ? '1h' : interval;
+  const range = ({'5m':'5d','15m':'1mo','1h':'3mo','4h':'6mo','1d':'2y'})[interval];
   let lastError;
   for (const base of YAHOO_BASES) {
     try {
-      payload = await fetchJson(
-        `${base}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${yahooIv}&range=${range}`,
-        7000
-      );
-      if (payload?.chart?.result?.[0]) break;
-    } catch (error) {
-      lastError = error;
-    }
+      const payload = await fetchJson(`${base}/v8/finance/chart/GC%3DF?interval=${yahooIv}&range=${range}`, 10000);
+      const {candles, quoteObservedAt, quality} = parseGoldFuturesHistory(payload, interval);
+      const meta = payload.chart.result[0].meta;
+      const price = meta.regularMarketPrice;
+      if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 ||
+          !quoteObservedAt || Date.parse(quoteObservedAt) > Date.now() + 60000) {
+        throw new Error('GC=F quote missing a valid price or provider timestamp');
+      }
+      const observed = Date.parse(quoteObservedAt);
+      const recent = candles.filter(c => c.closeTime >= observed - 86400000);
+      const previous = recent[0]?.open;
+      return setCached(key, {candles, quality, ticker: {
+        symbol:'GC=F', exchangeName:meta.exchangeName || 'CMX', marketState:meta.marketState || '',
+        price, observedAt:quoteObservedAt,
+        changePct24h: previous ? (price-previous)/previous*100 : 0,
+        high24h: Math.max(price,...recent.map(c=>c.high)),
+        low24h: Math.min(price,...recent.map(c=>c.low)),
+        volume24h: recent.reduce((sum,c)=>sum+c.volume,0),
+      }});
+    } catch (error) { lastError=error; }
   }
-  const result = payload?.chart?.result?.[0];
-  if (!result) throw lastError || new Error(`No chart data returned for ${symbol}`);
-
-  const meta = result.meta || {};
-  const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
-  const quote = result.indicators?.quote?.[0] || {};
-  const stepMs = intervalDurationMs(interval === '4h' ? '1h' : interval);
-  const rawBars = [];
-
-  for (let i = 0; i < timestamps.length; i++) {
-    const tSec = Number(timestamps[i]);
-    const o = Number(quote.open?.[i]);
-    const h = Number(quote.high?.[i]);
-    const l = Number(quote.low?.[i]);
-    const c = Number(quote.close?.[i]);
-    const v = Number(quote.volume?.[i] ?? 0);
-    if (!Number.isFinite(tSec) || ![o, h, l, c].every(Number.isFinite) || c <= 0 || h < l) continue;
-    const tMs = tSec * 1000;
-    rawBars.push({
-      time: tMs,
-      closeTime: tMs + stepMs - 1,
-      open: o,
-      high: h,
-      low: l,
-      close: c,
-      volume: Number.isFinite(v) && v >= 0 ? v : 0,
-    });
-  }
-
-  const candles = interval === '4h' ? resampleTo4h(rawBars) : rawBars;
-  const nowMs = Date.now();
-  const completed = candles.filter((c) => c.closeTime < nowMs);
-  const regularPrice = Number(meta.regularMarketPrice ?? completed[completed.length - 1]?.close ?? 0);
-  const prevClose = Number(
-    meta.chartPreviousClose ?? meta.previousClose ?? completed[Math.max(0, completed.length - 2)]?.close ?? regularPrice
-  );
-  const marketTimeSec = typeof meta.regularMarketTime === 'number' ? meta.regularMarketTime : null;
-  const observedAt = marketTimeSec ? new Date(marketTimeSec * 1000).toISOString() : new Date().toISOString();
-
-  // Compute trailing ~24h stats from completed bars when available
-  const lookbackBars = interval === '1d' ? 2 : interval === '4h' ? 6 : interval === '1h' ? 24 : interval === '15m' ? 96 : 288;
-  const recent = completed.slice(-Math.min(lookbackBars, completed.length));
-  const high24h = recent.length ? Math.max(...recent.map((c) => c.high), regularPrice) : regularPrice;
-  const low24h = recent.length ? Math.min(...recent.map((c) => c.low), regularPrice) : regularPrice;
-  const volume24h = recent.reduce((sum, c) => sum + (Number(c.volume) || 0), 0);
-  const refOpen = recent[0]?.open || prevClose || regularPrice;
-  const changePct24h = refOpen > 0 ? ((regularPrice - refOpen) / refOpen) * 100 : 0;
-
-  return setCached(key, {
-    candles: completed,
-    ticker: {
-      symbol: meta.symbol || symbol,
-      exchangeName: meta.exchangeName || 'CMX',
-      marketState: meta.marketState || '',
-      price: regularPrice,
-      observedAt,
-      changePct24h,
-      high24h,
-      low24h,
-      volume24h,
-    },
-  });
+  throw new Error(`COMEX GC=F feed unavailable: ${lastError?.message || 'feed error'}. No proxy substituted.`);
 }
 
 // Reusable deterministic quantitative & SMC candle evaluator shared across Spot Proxy, COMEX Futures, and NinjaTrader MCP history.
@@ -946,121 +799,39 @@ function buildMacroAssessment(extra, quotePrice, now = new Date()) {
   };
 }
 
-export async function analyzeAssetSignal(_asset = 'XAUUSD', interval = '15m') {
-  if (!SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported interval');
-  const cfg = INTERVAL_MAP[interval];
-  const normAsset = 'XAUUSD';
-  const symbol = 'PAXGUSDT';
-
-  const [rawCandles, ticker, extra] = await Promise.all([
-    fetchBinanceKlines(symbol, cfg.binance, 220),
-    fetchBinance24h(symbol),
-    fetchGoldMacro(),
-  ]);
-
-  const nowMsForBars = Date.now();
-  const candles = rawCandles.filter(c => c.closeTime < nowMsForBars);
-  if (candles.length < 200) {
-    throw new Error(`Insufficient live candles for ${normAsset} (${cfg.label}).`);
-  }
-
-  const macroCtx = buildMacroAssessment(extra, ticker.price, new Date());
-  const round = (v) => Number(v.toFixed(2));
-  const comexPrice = macroCtx.hydratedMacro?.comex?.price ?? null;
-  const proxyGapUsd =
-    comexPrice && comexPrice > 0 ? Number((ticker.price - comexPrice).toFixed(2)) : null;
-  const proxyGapPct =
-    comexPrice && comexPrice > 0 ? Number((((ticker.price - comexPrice) / comexPrice) * 100).toFixed(2)) : null;
-
-  let marketLabel = 'Markets Open';
-  let marketNote = 'PAXG proxy and macro feeds are available. COMEX and spot broker prices are not execution quotes.';
-  if (macroCtx.isWeekendClosed) {
-    marketLabel = 'Spot Gold / COMEX Closed (Weekend)';
-    marketNote =
-      'Real Spot Gold and COMEX futures are closed for the weekend. Signals below are derived solely from thin 24/7 Binance PAXGUSDT proxy candles.';
-  } else if (macroCtx.sessionBreak) {
-    marketLabel = 'Normal COMEX daily trading break';
-    marketNote = 'Confirmed alerts are blocked during the normal futures session break.';
-  } else if (!macroCtx.isSpotOpen) {
-    marketLabel = 'COMEX feed unavailable or stale';
-    marketNote =
-      'No sufficiently recent COMEX snapshot. Market state is unverified; confirmed alerts are blocked.';
-  } else if (macroCtx.isMacroStale) {
-    marketLabel = 'Macro Feed Delayed / Closed';
-    marketNote =
-      'One or more macro benchmarks (DXY / US10Y) are stale and have been excluded from the confluence score.';
-  }
-
-  const marketStatus = {
-    isSpotOpen: macroCtx.isSpotOpen,
-    isWeekendClosed: macroCtx.isWeekendClosed,
-    isMacroStale: macroCtx.isMacroStale,
-    label: marketLabel,
-    note: marketNote,
-    lastMacroTimestamp: macroCtx.lastMacroTimestamp,
-    proxyGapUsd,
-    proxyGapPct,
-  };
-
-  const analysis = computeTechnicalConfluence(candles, cfg.label, macroCtx.flowFactor);
-
-  return {
-    asset: normAsset,
-    symbolLabel: 'XAU/USD',
-    dataSource: 'Binance PAXGUSDT (24/7 Gold Proxy) + COMEX/Macro',
-    interval: cfg.label,
-    intervalKey: interval,
-    updatedAt: new Date().toISOString(),
-    candleCloseAt: new Date(analysis.lastBar.closeTime + 1).toISOString(),
-    candleClose: round(analysis.lastBar.close),
-    candleOpen: round(analysis.lastBar.open),
-    quoteObservedAt: new Date(ticker.observedAt).toISOString(),
-    quotePrice: round(ticker.price),
-    price: round(ticker.price),
-    changePct24h: Number((ticker?.changePct24h || 0).toFixed(2)),
-    high24h: round(ticker?.high24h || analysis.price),
-    low24h: round(ticker?.low24h || analysis.price),
-    volume24h: Math.round(ticker?.volume24h || 0),
-    verdict: analysis.verdict,
-    direction: analysis.direction,
-    score: analysis.score,
-    confidence: analysis.confidence,
-    regime: analysis.regime,
-    matchedStrategy: analysis.matchedStrategy,
-    levels: analysis.levels,
-    indicators: analysis.indicators,
-    macro: macroCtx.hydratedMacro,
-    marketStatus,
-    factors: analysis.factors,
-  };
+export async function analyzeAssetSignal(asset = 'GC=F', interval = '15m') {
+  if (asset !== 'GC=F') throw new Error('Primary signals require COMEX GC=F; no spot/token substitution.');
+  return analyzeGoldFuturesSignal(interval);
 }
 
 export async function analyzeGoldFuturesSignal(interval = '15m') {
   if (!SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported interval');
   const cfg = INTERVAL_MAP[interval];
-
-  const [futuresData, spotTicker, extra] = await Promise.all([
+  const [futuresData, extra] = await Promise.all([
     fetchYahooFuturesCandles('GC=F', interval),
-    fetchBinance24h('PAXGUSDT').catch(() => null),
     fetchGoldMacro(),
   ]);
-
   const { candles, ticker } = futuresData;
-  if (candles.length < 60) {
-    throw new Error(`Insufficient live COMEX GC=F candles (${candles.length}) for ${cfg.label}.`);
-  }
-
+  if (candles.length < 200) throw new Error(`Insufficient completed GC=F candles (${candles.length}) for ${cfg.label}; EMA200 requires 200.`);
   const macroCtx = buildMacroAssessment(extra, ticker.price, new Date());
   const analysis = computeTechnicalConfluence(candles, cfg.label, macroCtx.flowFactor);
   const round = (v) => Number(v.toFixed(2));
-  const basisUsd = spotTicker?.price ? round(ticker.price - spotTicker.price) : null;
-  const basisPct = spotTicker?.price ? Number((((ticker.price - spotTicker.price) / spotTicker.price) * 100).toFixed(2)) : null;
+  const quoteDelaySeconds = Math.max(0, Math.floor((Date.now() - Date.parse(ticker.observedAt))/1000));
+  const sessionFresh = !macroCtx.isWeekendClosed && !macroCtx.sessionBreak && quoteDelaySeconds <= 1800 && !['CLOSED','POST','PRE'].includes(ticker.marketState);
+  const marketStatus = {
+    isSpotOpen:sessionFresh, isWeekendClosed:macroCtx.isWeekendClosed, isMacroStale:macroCtx.isMacroStale,
+    label: sessionFresh ? 'COMEX public delayed — research only' : 'COMEX public quote stale or session closed',
+    note:'Rolling GC=F market research only; not an executable fixed-expiry GC/MGC bid/ask. Confirmed trade alerts are blocked.',
+    lastMacroTimestamp:macroCtx.lastMacroTimestamp, proxyGapUsd:null, proxyGapPct:null,
+    executionEligible:false, brokerVerified:false, quoteDelaySeconds,
+  };
 
   const stopDist = analysis.levels.stopDistance;
   return {
+    asset: 'GC=F',
     instrument: 'GC=F',
-    symbolLabel: 'COMEX Gold Futures (GC / MGC)',
-    dataSource: 'COMEX GC=F Real Futures OHLCV (Public Exchange Feed)',
+    symbolLabel: 'COMEX Gold Futures (rolling GC=F)',
+    dataSource: 'Yahoo Finance COMEX GC=F (delayed public research)',
     sourceType: 'COMEX_PUBLIC',
     exchange: ticker.exchangeName || 'COMEX (CMX)',
     interval: cfg.label,
@@ -1068,17 +839,21 @@ export async function analyzeGoldFuturesSignal(interval = '15m') {
     updatedAt: new Date().toISOString(),
     candleCloseAt: new Date(analysis.lastBar.closeTime + 1).toISOString(),
     candleClose: round(analysis.lastBar.close),
+    candleOpen: round(analysis.lastBar.open),
+    quotePrice: round(ticker.price),
+    macro: macroCtx.hydratedMacro,
+    marketStatus,
     quoteObservedAt: ticker.observedAt,
     price: round(ticker.price),
-    spotProxyPrice: spotTicker?.price ? round(spotTicker.price) : null,
-    basisUsd,
-    basisPct,
+    spotProxyPrice: null,
+    basisUsd: null,
+    basisPct: null,
     changePct24h: Number((ticker.changePct24h || 0).toFixed(2)),
     high24h: round(ticker.high24h),
     low24h: round(ticker.low24h),
     volume24h: Math.round(ticker.volume24h || 0),
     barsAnalyzed: candles.length,
-    isMarketOpen: !macroCtx.isWeekendClosed && !macroCtx.sessionBreak,
+    isMarketOpen: sessionFresh,
     isWeekendClosed: macroCtx.isWeekendClosed,
     sessionBreak: macroCtx.sessionBreak,
     verdict: analysis.verdict,
@@ -1137,43 +912,7 @@ export async function runFuturesScanner() {
   }
 }
 
-let scanInFlight = null;
 export async function runMultiTimeframeScanner() {
-  const cached = getCached('scanner', CACHE_TTL_MS);
-  if (cached) return cached;
-  if (scanInFlight) return scanInFlight;
-  scanInFlight = computeScanner();
-  try { return setCached('scanner', await scanInFlight); }
-  finally { scanInFlight = null; }
-}
-
-async function computeScanner() {
-  const results = await Promise.all(
-    ['XAUUSD'].map(async (asset) => {
-      const timeframes = await Promise.all(
-        SUPPORTED_INTERVALS.map(async (iv) => {
-          const sig = await analyzeAssetSignal(asset, iv);
-          return {
-            signal: sig,
-            intervalKey: iv,
-            interval: sig.interval,
-            price: sig.price,
-            verdict: sig.verdict,
-            score: sig.score,
-            confidence: sig.confidence,
-            regime: sig.regime,
-            rsi: sig.indicators.rsi,
-            adx: sig.indicators.adx,
-            matchedStrategy: sig.matchedStrategy,
-            levels: sig.levels,
-          };
-        })
-      );
-      return { asset, timeframes };
-    })
-  );
-  return {
-    updatedAt: new Date().toISOString(),
-    assets: results,
-  };
+  const scan = await runFuturesScanner();
+  return {updatedAt:scan.updatedAt, assets:[{asset:'GC=F',timeframes:scan.timeframes}]};
 }

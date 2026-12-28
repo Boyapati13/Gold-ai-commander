@@ -1,15 +1,10 @@
-"""Generate real XAU/USD (PAXGUSDT proxy) forecasts using Boyapati13/timesfm (TimesFM 2.5 200M).
-
-Fetches real live OHLC klines from Binance's public API and runs TimesFM 2.5
-point + q10..q90 quantile forecasts for 15m, 1h, and 4h horizons.
-"""
+"""TimesFM 2.5 research forecasts from completed public COMEX GC=F bars."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,40 +12,13 @@ from typing import Any
 import numpy as np
 import torch
 import timesfm
+from comex_history import fetch_comex_closes
 
-BINANCE_KLINES_URLS = [
-    "https://data-api.binance.vision/api/v3/klines",
-    "https://api.binance.com/api/v3/klines",
-]
 INTERVAL_CONFIG: dict[str, dict[str, Any]] = {
     "15m": {"label": "15m", "context_bars": 256, "horizon": 16, "step_seconds": 900},
     "1h": {"label": "1H", "context_bars": 256, "horizon": 12, "step_seconds": 3600},
     "4h": {"label": "4H", "context_bars": 256, "horizon": 12, "step_seconds": 14400},
 }
-
-
-def fetch_paxg_closes(interval: str, limit: int = 256) -> tuple[list[float], list[int]]:
-    last_err: Exception | None = None
-    rows = None
-    for base in BINANCE_KLINES_URLS:
-        url = f"{base}?symbol=PAXGUSDT&interval={interval}&limit={limit}"
-        req = urllib.request.Request(url, headers={"User-Agent": "AurumGoldDesk-TimesFM/1.0"})
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                rows = json.loads(resp.read().decode("utf-8"))
-            if isinstance(rows, list) and len(rows) >= 64:
-                break
-        except Exception as exc:
-            last_err = exc
-            print(f"Warn: failed fetching {base} ({interval}): {exc}", file=sys.stderr)
-            rows = None
-    if not isinstance(rows, list) or len(rows) < 64:
-        raise RuntimeError(f"Insufficient Binance klines for {interval}: {last_err or 'no data'}")
-    # Drop the still-forming candle so TimesFM forecasts strictly from completed closes
-    closed_rows = rows[:-1]
-    closes = [float(r[4]) for r in closed_rows]
-    timestamps_ms = [int(r[0]) for r in closed_rows]
-    return closes, timestamps_ms
 
 
 def load_timesfm_model(max_context: int = 512, max_horizon: int = 32):
@@ -90,7 +58,8 @@ def build_forecast_entry(
     # quantile_fc shape: (horizon, 10) -> index 0=mean, 1=q10, 5=q50, 9=q90
     forecast_points = []
     for i in range(horizon):
-        ts_iso = datetime.fromtimestamp((last_ts_ms + (i + 1) * step_ms) / 1000.0, tz=timezone.utc).isoformat()
+        # Futures trading bars need not correspond to consecutive wall-clock times.
+        ts_iso = None
         median_val = float(quantile_fc[i, 5]) if quantile_fc.shape[1] >= 10 else float(point_fc[i])
         q10_val = float(quantile_fc[i, 1]) if quantile_fc.shape[1] >= 10 else median_val
         q90_val = float(quantile_fc[i, 9]) if quantile_fc.shape[1] >= 10 else median_val
@@ -156,7 +125,7 @@ def generate_all_forecasts(intervals: list[str] | None = None, model=None) -> di
     fetched: dict[str, tuple[list[float], list[int]]] = {}
     for key in selected:
         cfg = INTERVAL_CONFIG[key]
-        fetched[key] = fetch_paxg_closes(key, limit=int(cfg["context_bars"]) + 1)
+        fetched[key] = fetch_comex_closes(key, limit=int(cfg["context_bars"]))
 
     if model is None:
         model = load_timesfm_model(max_context=512, max_horizon=32)
@@ -177,8 +146,10 @@ def generate_all_forecasts(intervals: list[str] | None = None, model=None) -> di
 
     return {
         "updatedAt": datetime.now(timezone.utc).isoformat(),
-        "asset": "XAUUSD",
-        "symbolLabel": "XAU/USD (PAXGUSDT proxy)",
+        "asset": "GC=F",
+        "marketSource": "COMEX_PUBLIC",
+        "horizonMode": "trading-bars",
+        "symbolLabel": "COMEX GC=F (delayed rolling futures research)",
         "model": "google/timesfm-2.5-200m-pytorch",
         "sourceRepo": "https://github.com/Boyapati13/timesfm",
         "timeframes": results,
@@ -186,7 +157,7 @@ def generate_all_forecasts(intervals: list[str] | None = None, model=None) -> di
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run TimesFM 2.5 Gold (XAU/USD) forecasts.")
+    parser = argparse.ArgumentParser(description="Run TimesFM 2.5 COMEX GC=F forecasts.")
     parser.add_argument("--output", default="forecast.json", help="Output JSON file path.")
     parser.add_argument(
         "--intervals",
@@ -206,3 +177,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

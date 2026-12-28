@@ -86,11 +86,12 @@ def forecast_custom(req: ForecastRequest) -> dict[str, Any]:
         entry = build_forecast_entry(req.intervalKey, req.closes, ts_list, point_fc[0], quantile_fc[0])
         return {
             "updatedAt": datetime.now(timezone.utc).isoformat(),
-            "asset": "XAUUSD",
-            "symbolLabel": "XAU/USD (Custom Series)",
+            "asset": "CUSTOM",
+            "symbolLabel": "Unverified custom series",
             "model": "google/timesfm-2.5-200m-pytorch",
             "sourceRepo": "https://github.com/Boyapati13/timesfm",
             "timeframes": {req.intervalKey: entry},
         }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+

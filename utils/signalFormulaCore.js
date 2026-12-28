@@ -40,13 +40,18 @@ export function evaluateSignalFormula(signal, scanner, now = Date.now()) {
     const isLong = signal.direction === 'LONG';
     const absScore = Math.abs(signal.score);
     const market = signal.marketStatus;
+    const comex = signal.asset === 'GC=F';
     let g1Score = 20;
     let g1Status = 'PASS';
     let g1Reading = 'Proxy & macro fresh';
     let g1Detail = 'PAXG proxy and macro snapshots are recent; verify executable broker prices.';
     const barMs = BAR_MS[signal.intervalKey];
     const snapshotFresh = fresh(signal.updatedAt, now, SNAPSHOT_MAX_AGE) && fresh(signal.quoteObservedAt, now, SNAPSHOT_MAX_AGE) && !!barMs && fresh(signal.candleCloseAt, now, barMs + 60000);
-    if (!snapshotFresh) {
+    if (comex) {
+        g1Score = 0; g1Status = 'BLOCK'; g1Reading = 'COMEX research only';
+        g1Detail = 'Public rolling futures data is delayed and not an executable fixed-expiry broker quote.';
+        blockers.push('Verified real-time fixed-expiry GC/MGC feed required for trade alerts');
+    } else if (!snapshotFresh) {
         g1Score = 0;
         g1Status = 'BLOCK';
         g1Reading = 'Stale or missing price data';
@@ -264,15 +269,15 @@ export function evaluateSignalFormula(signal, scanner, now = Date.now()) {
     });
     const rrOk = signal.levels.rrTP2 >= 2.0;
     const gapPct = market?.proxyGapPct ?? null;
-    const gapOk = gapPct !== null && Number.isFinite(gapPct) && Math.abs(gapPct) <= 0.5;
+    const gapOk = comex ? false : gapPct !== null && Number.isFinite(gapPct) && Math.abs(gapPct) <= 0.5;
     const g7Score = (rrOk ? 3 : 0) + (gapOk ? 2 : 0);
     const g7Status = rrOk && gapOk ? 'PASS' : 'BLOCK';
-    if (!gapOk || !rrOk) blockers.push('Proxy basis or risk/reward is outside the configured limit');
+    if (!gapOk || !rrOk) blockers.push(comex ? 'Executable spread and contract pricing unverified' : 'Proxy basis or risk/reward is outside the configured limit');
     const g7Reading = `TP2 ${signal.levels.rrTP2}R${gapPct !== null ? ` · Gap ${gapPct >= 0 ? '+' : ''}${gapPct.toFixed(2)}%` : ''}`;
-    const g7Detail = gapOk ? 'Risk/reward meets minimum 2.0R target and proxy basis is tight.' : gapPct === null ? 'No COMEX comparison; broker quote unverified.' : `PAXG vs COMEX GC=F gap is ${gapPct.toFixed(2)}% — verify live broker quote.`;
+    const g7Detail = comex ? 'Public GC=F research has no verified executable spread.' : gapOk ? 'Risk/reward meets minimum 2.0R target and proxy basis is tight.' : gapPct === null ? 'No COMEX comparison; broker quote unverified.' : `PAXG vs COMEX GC=F gap is ${gapPct.toFixed(2)}% — verify live broker quote.`;
     gates.push({
         id: 'rr',
-        name: 'R:R & Proxy Spread',
+        name: comex ? 'R:R & Executable Spread' : 'R:R & Proxy Spread',
         score: g7Score,
         maxScore: 5,
         status: g7Status,
@@ -305,8 +310,8 @@ export function evaluateSignalFormula(signal, scanner, now = Date.now()) {
         decision = 'WAIT CONFIRMATION';
     }
     const equation = `${gates.map((g)=>g.score).join(' + ')} = ${dispatchScore} / 100 (Need ≥ ${SEND_THRESHOLD} & 0 Hard Blocks & confirmed close)`;
-    const triggerRule = `${confirmed ? 'Confirmed proxy close' : 'Await confirmation'}: ${signal.interval} close and current quote must remain ${isLong ? 'above' : 'below'} EMA20 ($${fmt(signal.indicators.ema20)}) and quote within 0.25R of the setup entry. Check the actual broker price and news conditions manually.`;
-    const invalidationRule = isLong ? `Invalidate this proxy setup if price reaches $${fmt(signal.levels.stopLoss)} (${signal.levels.stopPct.toFixed(2)}% risk) or if 4H flips SELL. Verify hard stop with broker.` : `Invalidate this proxy setup if price reaches $${fmt(signal.levels.stopLoss)} (${signal.levels.stopPct.toFixed(2)}% risk) or if 4H flips BUY. Verify hard stop with broker.`;
+    const triggerRule = `${confirmed ? (comex ? 'Completed futures candle' : 'Confirmed proxy close') : 'Await confirmation'}: ${signal.interval} close and current quote must remain ${isLong ? 'above' : 'below'} EMA20 ($${fmt(signal.indicators.ema20)}) and quote within 0.25R of the setup entry. Check the actual broker price and news conditions manually.`;
+    const invalidationRule = isLong ? `Invalidate this research setup if price reaches $${fmt(signal.levels.stopLoss)} (${signal.levels.stopPct.toFixed(2)}% risk) or if 4H flips SELL. Verify hard stop with broker.` : `Invalidate this research setup if price reaches $${fmt(signal.levels.stopLoss)} (${signal.levels.stopPct.toFixed(2)}% risk) or if 4H flips BUY. Verify hard stop with broker.`;
     return {
         decision,
         actionable: decision === 'SEND SIGNAL',
@@ -327,8 +332,8 @@ export function evaluateSignalFormula(signal, scanner, now = Date.now()) {
 export function buildSignalMessage(signal, result) {
     const headerTag = result.decision === 'SEND SIGNAL' ? 'SIGNAL READY' : result.decision === 'WAIT CONFIRMATION' ? 'WATCH / WAIT CONFIRMATION' : 'NO-TRADE / HOLD';
     const lines = [
-        `[PAXG gold proxy · ${signal.interval}] ${headerTag} — ${signal.verdict}`,
-        'Manual review only. These are proxy-derived levels, not executable XAUUSD/GC/MGC quotes.',
+        `[${signal.asset === 'GC=F' ? 'COMEX GC=F delayed research' : 'PAXG gold proxy'} · ${signal.interval}] ${headerTag} — ${signal.verdict}`,
+        signal.asset === 'GC=F' ? 'Research only — rolling futures levels, not executable fixed-expiry GC/MGC quotes.' : 'Manual review only. These are proxy-derived levels, not executable XAUUSD/GC/MGC quotes.',
         `Formula Score: ${result.dispatchScore}/100 (${result.equation.split('=')[0].trim()}) | Confluence: ${signal.score > 0 ? '+' : ''}${signal.score}/100`,
         `Strategy: ${signal.matchedStrategy} | Regime: ${signal.regime} (ADX ${signal.indicators.adx.toFixed(1)})`,
         `MTF Alignment: ${result.alignedTimeframes}/${result.totalTimeframes} TFs | HTF: ${result.htfBias}`,
@@ -349,6 +354,7 @@ export function buildSignalMessage(signal, result) {
     if (signal.marketStatus && (!signal.marketStatus.isSpotOpen || signal.marketStatus.isMacroStale)) {
         lines.push(`Warning: ${signal.marketStatus.label}${signal.marketStatus.proxyGapUsd !== null ? ` | PAXG vs GC=F gap ${signal.marketStatus.proxyGapUsd >= 0 ? '+' : ''}$${signal.marketStatus.proxyGapUsd.toFixed(2)}` : ''}`);
     }
-    lines.push(`Closed candle: ${signal.candleCloseAt || 'unknown'} | Snapshot: ${signal.updatedAt} | Max snapshot age: 90 seconds`);
+    lines.push(`Closed candle: ${signal.candleCloseAt || 'unknown'} | Provider quote: ${signal.quoteObservedAt || 'unknown'} | Snapshot: ${signal.updatedAt} | Max snapshot age: 90 seconds`);
     return lines.join('\n');
 }
+

@@ -42,7 +42,7 @@ export function parseGoldFuturesHistory(payload, interval, now = Date.now()) {
     // A conservative 24h cutoff for daily bars avoids using today's partial bar.
     if (time + spec.step > cutoff) { notClosed++; continue; }
     if(irregular) irregularBars++;
-    const candle = {time, open:o, high:h, low:l, close:c, volume:typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0};
+    const candle = {time, closeTime:time+spec.step-1, open:o, high:h, low:l, close:c, volume:typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0};
     if (byTime.has(time)) { duplicateBars++; continue; }
     byTime.set(time, candle);
   }
@@ -54,8 +54,8 @@ export function parseGoldFuturesHistory(payload, interval, now = Date.now()) {
       const bucket = Math.floor(bar.time / span) * span;
       if (bucket + span > cutoff) { notClosed++; continue; }
       const group = groups.get(bucket);
-      if (group) { group.high = Math.max(group.high,bar.high); group.low = Math.min(group.low,bar.low); group.close=bar.close; group.volume += bar.volume; group.hourCount++; }
-      else groups.set(bucket,{...bar,bucketStart:bucket,hourCount:1});
+      if (group) { group.high = Math.max(group.high,bar.high); group.low = Math.min(group.low,bar.low); group.close=bar.close; group.volume += bar.volume; group.hourCount++; group.closeTime=Math.max(group.closeTime,bar.closeTime); }
+      else groups.set(bucket,{...bar,bucketStart:bucket,hourCount:1,closeTime:Math.max(bucket+span-1,bar.closeTime)});
     }
     candles = [...groups.values()];
     partial4hBuckets = candles.filter(c=>c.hourCount!==4).length;
