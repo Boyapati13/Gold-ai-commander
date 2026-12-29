@@ -5,23 +5,23 @@
   "model": "google/timesfm-2.5-200m-pytorch",
   "policyVersion": "volatility-band-v1",
   "executionEligible": false,
-  "updatedAt": "2026-12-29T07:29:35.873000+00:00",
+  "updatedAt": "2026-12-29T10:09:04.231000+00:00",
   "retentionPerTimeframe": 300,
   "timeframes": {
     "15m": {
-      "records": 4,
+      "records": 5,
       "pending": 0,
       "excluded": 4,
-      "resolved": 0,
-      "scored": 0,
+      "resolved": 1,
+      "scored": 1,
       "overlapping": 0,
-      "directionalSamples": 0,
-      "maeUsd": null,
-      "naiveMaeUsd": null,
-      "maeSkillVsLastClosePct": null,
-      "coveragePct": null,
-      "meanIntervalScore": null,
-      "directionalHitRatePct": null
+      "directionalSamples": 1,
+      "maeUsd": 1.14,
+      "naiveMaeUsd": 1.4,
+      "maeSkillVsLastClosePct": 18.57,
+      "coveragePct": 100,
+      "meanIntervalScore": 22.09,
+      "directionalHitRatePct": 100
     },
     "1h": {
       "records": 3,
@@ -107,6 +107,21 @@
         "q90": 3637.79,
         "status": "EXCLUDED",
         "reason": "late-publication"
+      },
+      {
+        "id": "15m:1798528500000",
+        "origin": "2026-12-29T07:15:00+00:00",
+        "publishedAt": "2026-12-29T07:29:41.999000+00:00",
+        "forecastCommit": "8fc47f69e9bb7f4b2ca062569ea795a962a634bf",
+        "horizonBars": 4,
+        "anchor": 3632.7,
+        "q10": 3621.41,
+        "q50": 3632.44,
+        "q90": 3643.5,
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-29T07:30:00+00:00",
+        "targetTime": "2026-12-29T08:15:00+00:00",
+        "actual": 3631.3
       }
     ],
     "1h": [
