@@ -8,9 +8,10 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { assessCalendarRisk } from '../utils/newsTradeGuard.js';
 import { fetchCalendar } from '../services/signalService';
 import {
-  EconomicEvent,
+  EconomicCalendarResponse,
   JournalTrade,
   LiveSignal,
   PersonalAccountSettings,
@@ -45,8 +46,11 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
   onUpdateSettings,
   onLogTrade,
 }) => {
-  const [calendarAvailable, setCalendarAvailable] = useState(false);
-  const [nextEvent, setNextEvent] = useState<EconomicEvent | null>(null);
+  const [calendar, setCalendar] = useState<EconomicCalendarResponse | null>(null);
+  const [clock, setClock] = useState(Date.now());
+  const calendarGuard = assessCalendarRisk(calendar, clock);
+  const nextEvent = calendar?.events.find(e=>Date.parse(e.time)>=clock-15*60000) ?? null;
+  const calendarAvailable = calendarGuard.allowed || calendarGuard.reason==='scheduled-news-window';
 
   const [symbol, setSymbol] = useState<'MGC' | 'GC'>(settings.preferredSymbol);
   const [direction, setDirection] = useState<TradeDirection>(liveSignal?.direction ?? 'LONG');
@@ -68,20 +72,11 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
 
   useEffect(() => {
     let active = true;
-    setCalendarAvailable(false);
-    fetchCalendar()
-      .then((cal) => {
-        if (!active) return;
-        const now = Date.now();
-        const upcoming = cal.events.find((e) => Date.parse(e.time) >= now - 15 * 60_000) || null;
-        setNextEvent(upcoming);
-        setCalendarAvailable(cal.sources.length > 0 && cal.sources.every(s=>s.ok));
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-    };
+    const refresh=async()=>{try{const cal=await fetchCalendar(); if(active)setCalendar(cal);}catch{if(active)setCalendar(null);}};
+    void refresh();
+    const update=window.setInterval(()=>{setClock(Date.now());},1000);
+    const poll=window.setInterval(()=>{void refresh();},60000);
+    return ()=>{active=false;window.clearInterval(update);window.clearInterval(poll);};
   }, [selectedInterval]);
 
   const activeSetup = liveSignal?.asset === 'GC=F' ? liveSignal : null;
@@ -117,12 +112,6 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
   const estRiskTotal = contracts * perContractRiskUsd;
   const estRewardTotal = contracts * (targetDistance * multiplier - rtFee);
 
-  const imminentNewsWindow = useMemo(() => {
-    if (!nextEvent) return false;
-    const diff = Math.abs(Date.parse(nextEvent.time) - Date.now());
-    return diff <= 15 * 60_000;
-  }, [nextEvent]);
-
   const autoChecks = [
     {
       label: 'Authenticated live futures execution feed (not connected to this gate)',
@@ -134,7 +123,7 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
     },
     {
       label: 'No high-impact BLS, BEA, or FOMC release within ±15m',
-      ok: calendarAvailable && !imminentNewsWindow,
+      ok: calendarGuard.allowed,
     },
     {
       label: `Reward-to-Risk ratio ≥ 1.8R (${rrRatio.toFixed(2)}R)`,

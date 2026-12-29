@@ -211,3 +211,29 @@ Read-only requests go directly to `https://api.tauric.ai` (native Capacitor HTTP
 ### Focused gold-only operation
 
 The market desk shares one multi-timeframe COMEX scanner with the futures view and pre-trade checklist. Broker and event-study requests run only while their futures tab is open; TimesFM research loads when requested. News, the calendar, and research-watch polling remain mounted across app navigation for in-app notifications. Historical strategy testing starts only on request, and the previous crypto-token backtest option is no longer available. Manual futures risk estimates are based on entered values only; there is no verified broker-account permission verdict or assumed intraday margin. The optional market-data integrations remain read-only.
+
+### Gold news strategy lab (Backtesting → Run news backtest)
+
+A frozen, research-only comparison for major scheduled USD releases (CPI, NFP,
+PCE, PPI, GDP and FOMC). It uses the official BLS/BEA/Fed calendar and completed
+public GC=F five-minute history, with **no** TimesFM or Tauric credentials.
+It rejects missing/duplicate bars and overlapping releases, measures 30 minutes
+of pre-release range/volatility, confirms two closed post-release bars and
+delays entry one additional bar. The candidate requires a range break and
+follow-through, vetoes chase/volatility and excessive assumed costs, then
+compares with simple post-release momentum on the same eligible events.
+Both use fixed 1.5× pre-event average true range stop, 2R target, 60-minute
+post-release cutoff, stop-first ambiguous bars, gap-stop pricing, 0.08%
+round-trip costs and a doubled-cost stress scenario on the same selected trades.
+The chronological 60/40 split reports event counts, no-trade reasons, loss
+and expectancy in R, profit factor and adverse excursion from the prior
+closed-trade peak. Undefined metrics remain null. No promotion or orders.
+
+This is scheduled-event research, not verified historical news-arrival timing,
+real executable prices, tick-level slippage/drawdown or a prop-firm simulation.
+The public five-minute history has limited depth; overlapping releases are
+excluded (including clustered FOMC and same-time inflation/jobs reports).
+The entire recent calendar may not be historically complete. A minimum of 30
+holdout trades only permits further research review, never live execution.
+The regular technical alert dispatcher also fails closed for missing/stale/
+partial calendars and within ±15 minutes of selected scheduled releases.

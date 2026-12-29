@@ -697,3 +697,23 @@ export interface MonitorStatus {
   at?: string;
   detail?: string;
 }
+
+
+export interface NewsStrategyMetrics {
+  events: number; trades: number; netR: number | null; expectancyR: number | null;
+  netRPerEvent: number | null; winRatePct: number | null; profitFactor: number | null;
+  maxClosedDrawdownR: number | null; adverseDrawdownR: number | null;
+}
+export interface NewsStrategyTrade {
+  status: 'skip' | 'trade'; reason?: string; direction?: 'LONG' | 'SHORT';
+  entry?: number; stop?: number; target?: number; exit?: number; exitReason?: string;
+  entryAt?: number; exitAt?: number; netR?: number; worstR?: number;
+}
+export interface NewsStrategyReport {
+  policy: {version:string; feePct:number; stressFeePct:number};
+  executionEligible:false; marketSource:'COMEX_PUBLIC'; updatedAt:string; allSourcesAvailable:boolean;
+  candles:number; scheduledEvents:number; eligibleEvents:number; developmentEvents:number; holdoutEvents:number;
+  exclusionCounts:Record<string,number>; skipCounts:Record<string,number>; validationStatus:string;
+  summary:Record<'confirmation'|'momentum', Record<'full'|'development'|'holdout'|'stressHoldout',NewsStrategyMetrics>>;
+  rows:Array<{id:string; title:string; category:string; time:string; source:string; excluded:string|null; baseCase?:Record<'confirmation'|'momentum',NewsStrategyTrade>; stressCase?:Record<'confirmation'|'momentum',NewsStrategyTrade>}>;
+}

@@ -31,6 +31,7 @@ import {
   saveNinjaTraderSession,
 } from './research/ninjatrader-oauth.js';
 import { readMassiveConfig, authorizedMassiveFeed, createMassiveFeed } from './research/massive-futures.js';
+import { computeNewsStrategyStudy } from './research/news-strategy.js';
 import { computeLiveGoldEventReactions } from './research/event-reactions.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -222,6 +223,12 @@ app.get('/api/futures/scanner', async (req, res) => {
   } catch (error) {
     return res.status(502).json({ error: error?.message || 'Unable to scan COMEX Gold Futures.' });
   }
+});
+
+app.get('/api/futures/news-strategy', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try { return res.json(await computeNewsStrategyStudy()); }
+  catch { return res.status(502).json({error:'Gold news strategy history unavailable. No substitute data.'}); }
 });
 
 app.get('/api/futures/event-reactions', async (req, res) => {

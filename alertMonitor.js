@@ -43,7 +43,7 @@ export function startAlertMonitor(env = process.env) {
         }
       }
       if (scan.status === 'fulfilled') {
-        const batch = collectConfirmedAlerts(scan.value, state, 70);
+        const batch = collectConfirmedAlerts(scan.value, state, 70, Date.now(), calendar.status === 'fulfilled' ? calendar.value : null);
         const nextState = { ...batch.state };
         for (const alert of batch.alerts) {
           try {
@@ -72,3 +72,4 @@ export function startAlertMonitor(env = process.env) {
   void tick();
   return () => { stopped = true; clearTimeout(timer); };
 }
+

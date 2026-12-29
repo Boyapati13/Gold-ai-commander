@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Play, TrendingDown, TrendingUp } from 'lucide-react';
+import NewsStrategyPanel from './NewsStrategyPanel';
 import { runBacktest } from '../services/signalService';
 import { BacktestResponse, BacktestStrategyResult } from '../types';
 
@@ -157,6 +158,8 @@ const BacktesterView: React.FC = () => {
           {isLoading ? 'Running Backtest...' : 'Run Backtest'}
         </button>
       </div>
+
+      <NewsStrategyPanel />
 
       {/* Controls Bar */}
       <section className="grid grid-cols-1 gap-4 rounded-xl border border-white/[0.08] bg-[#11161d] p-5 sm:grid-cols-2 lg:grid-cols-6">

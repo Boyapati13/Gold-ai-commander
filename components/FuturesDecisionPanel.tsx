@@ -877,7 +877,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
             )}
 
             <div className="px-5 py-3 text-[11px] text-slate-400">
-              Observed point-in-time returns from completed COMEX GC=F bars ({eventStudy.candles5mCount} 5m / {eventStudy.candles15mCount} 15m bars). Missing or closed-session baselines remain &ldquo;—&rdquo;; historical event reactions are empirical observations, not win probabilities.
+              Historical scheduled-release returns from completed COMEX GC=F bars ({eventStudy.candles5mCount} 5m / {eventStudy.candles15mCount} 15m bars). Missing or closed-session baselines remain &ldquo;—&rdquo;; bar publication timing is assumed, not audited; reactions are not trade returns or win probabilities.
             </div>
           </div>
         ) : (

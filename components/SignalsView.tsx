@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   fetchSignalScanner,
+  fetchCalendar,
 } from '../services/signalService';
 import {
   buildSignalMessage,
@@ -222,7 +223,9 @@ const SignalsView: React.FC<SignalsViewProps> = ({
         publish(watch.notices);
         setClock(Date.now());
         const audioCfg = audioSettingsRef.current;
-        const batch = collectConfirmedAlerts(scan, formulaState.current, audioCfg.minDispatchScore);
+        const potentiallyExecutable = scan.assets.some(a=>a.timeframes.some(c=>c.signal?.sourceType==='NINJATRADER_MCP' && c.signal?.marketStatus?.executionEligible===true));
+        const calendar = potentiallyExecutable ? await fetchCalendar().catch(()=>null) : null;
+        const batch = collectConfirmedAlerts(scan, formulaState.current, audioCfg.minDispatchScore, Date.now(), calendar);
         formulaState.current = batch.state;
         let played = false;
         for (const alert of batch.alerts) {

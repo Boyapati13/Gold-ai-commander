@@ -163,3 +163,10 @@ export async function fetchNinjaTraderGoldFeed(interval = '15m'): Promise<NinjaT
   return resp.json();
 }
 
+
+export async function fetchNewsStrategyStudy(): Promise<import('../types').NewsStrategyReport> {
+  const api=await tryApiJson<import('../types').NewsStrategyReport>('/api/futures/news-strategy');
+  if(api?.executionEligible===false && api.policy?.version==='news-confirmation-v1' && api.marketSource==='COMEX_PUBLIC' && api.summary?.confirmation && api.summary?.momentum && api.skipCounts && api.exclusionCounts && Array.isArray(api.rows))return api;
+  const {computeNewsStrategyStudy}=await import('../research/news-strategy.js');
+  return computeNewsStrategyStudy();
+}
