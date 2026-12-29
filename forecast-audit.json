@@ -5,13 +5,13 @@
   "model": "google/timesfm-2.5-200m-pytorch",
   "policyVersion": "volatility-band-v1",
   "executionEligible": false,
-  "updatedAt": "2026-12-29T18:22:22.976000+00:00",
+  "updatedAt": "2026-12-29T23:59:04.292000+00:00",
   "retentionPerTimeframe": 300,
   "timeframes": {
     "15m": {
-      "records": 6,
+      "records": 7,
       "pending": 0,
-      "excluded": 5,
+      "excluded": 6,
       "resolved": 1,
       "scored": 1,
       "overlapping": 0,
@@ -24,8 +24,8 @@
       "directionalHitRatePct": 100
     },
     "1h": {
-      "records": 4,
-      "pending": 0,
+      "records": 5,
+      "pending": 1,
       "excluded": 2,
       "resolved": 2,
       "scored": 1,
@@ -39,8 +39,8 @@
       "directionalHitRatePct": 100
     },
     "4h": {
-      "records": 2,
-      "pending": 1,
+      "records": 3,
+      "pending": 2,
       "excluded": 1,
       "resolved": 0,
       "scored": 0,
@@ -135,6 +135,19 @@
         "q90": 3633.8,
         "status": "EXCLUDED",
         "reason": "late-publication"
+      },
+      {
+        "id": "15m:1798567200000",
+        "origin": "2026-12-29T18:00:00+00:00",
+        "publishedAt": "2026-12-29T18:22:28.999000+00:00",
+        "forecastCommit": "c75795135890a109c1db5dfd026fd6e6083932a2",
+        "horizonBars": 4,
+        "anchor": 3562.6,
+        "q10": 3548.5,
+        "q50": 3562.17,
+        "q90": 3575.42,
+        "status": "EXCLUDED",
+        "reason": "late-publication"
       }
     ],
     "1h": [
@@ -193,6 +206,18 @@
         "q90": 3652.51,
         "status": "EXCLUDED",
         "reason": "late-publication"
+      },
+      {
+        "id": "1h:1798567200000",
+        "origin": "2026-12-29T18:00:00+00:00",
+        "publishedAt": "2026-12-29T18:22:28.999000+00:00",
+        "forecastCommit": "c75795135890a109c1db5dfd026fd6e6083932a2",
+        "horizonBars": 6,
+        "anchor": 3562.6,
+        "q10": 3530.35,
+        "q50": 3564.43,
+        "q90": 3597.77,
+        "status": "PENDING"
       }
     ],
     "4h": [
@@ -219,6 +244,18 @@
         "q10": 3540.13,
         "q50": 3616.93,
         "q90": 3696.75,
+        "status": "PENDING"
+      },
+      {
+        "id": "4h:1798560000000",
+        "origin": "2026-12-29T16:00:00+00:00",
+        "publishedAt": "2026-12-29T18:22:28.999000+00:00",
+        "forecastCommit": "c75795135890a109c1db5dfd026fd6e6083932a2",
+        "horizonBars": 6,
+        "anchor": 3576.4,
+        "q10": 3475.86,
+        "q50": 3563.21,
+        "q90": 3655.61,
         "status": "PENDING"
       }
     ]
