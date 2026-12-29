@@ -78,11 +78,10 @@ def backtest_interval(interval_key,model,fee_pct_round_trip=FEE_PCT,batch_size=4
 METHODOLOGY='Non-overlapping chronological windows; same horizon as forecast; next-bar open to horizon close, percentage round-trip costs. Last-close and momentum baselines; past-only empirical q10–q90 range benchmark, lower interval score is better. Rolling public data may span contract rolls; no order-book spread, latency, prop rule simulation or intrabar drawdown. Not an executable strategy.'
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',default='backtest.json');parser.add_argument('--intervals',default='15m,1h,4h');parser.add_argument('--source',choices=['public','tauric'],default='public');parser.add_argument('--fee',type=float,default=FEE_PCT);parser.add_argument('--windows',type=int,default=DEFAULT_WINDOWS);args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',default='backtest.json');parser.add_argument('--intervals',default='15m,1h,4h');parser.add_argument('--source',choices=['public'],default='public');parser.add_argument('--fee',type=float,default=FEE_PCT);parser.add_argument('--windows',type=int,default=DEFAULT_WINDOWS);args=parser.parse_args()
     keys=list(dict.fromkeys(s.strip() for s in args.intervals.split(',') if s.strip()));
     if not keys or any(k not in INTERVAL_CONFIG for k in keys):parser.error('Unsupported interval')
     if not 5<=args.windows<=500:parser.error('Windows must be in [5, 500]')
-    if args.source=='tauric' and args.output=='backtest.json':parser.error('Choose an explicit private output path; do not publish licensed data')
     model=load_timesfm_model();results={k:backtest_interval(k,model,args.fee,source=args.source,windows=args.windows) for k in keys}
     payload={'updatedAt':datetime.now(timezone.utc).isoformat(),**source_meta(args.source),'model':MODEL_ID,'sourceRepo':SOURCE_REPO,'policyVersion':POLICY_VERSION,'executionEligible':False,'methodology':METHODOLOGY,'timeframes':results}
     output=Path(args.output);output.parent.mkdir(parents=True,exist_ok=True);output.write_text(json.dumps(payload,allow_nan=False,indent=2),encoding='utf-8');print(f'Wrote research backtest ({args.source})');return 0

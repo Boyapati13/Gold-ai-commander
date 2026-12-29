@@ -8,20 +8,21 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 import numpy as np
-from point_in_time import DEFAULT_FEATURES, MAX_AGE_MINUTES, align_evidence, load_evidence, select_features
+from compare_models import load_past_covariates
 from forecast_policy import INTERVAL_CONFIG
 from run_forecast import fetch_bars, iso
-from private_forecast_worker import atomic_private_json
-
-ALLOWED_COLUMNS={v for key in MAX_AGE_MINUTES for v in (key,key+'_age_min')}
+from private_output import atomic_private_json
 
 def build_sql(names):
-    if not names or len(set(names))!=len(names) or any(n not in ALLOWED_COLUMNS for n in names):raise ValueError('Invalid feature columns')
+    # Positional SQL identifiers are generated, never interpolated from the input CSV.
+    if not 1<=len(names)<=31 or len({n.lower() for n in names})!=len(names) or any(not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,62}',n) for n in names):raise ValueError('Invalid feature columns')
+    aliases=[f'covariate_{i+1}' for i in range(len(names))]
     fields=['CAST(JSON_VALUE(observation, \'$[0]\') AS FLOAT64) AS gold']
-    fields.extend(f"CAST(JSON_VALUE(observation, '$[{i+1}]') AS FLOAT64) AS {name}" for i,name in enumerate(names))
-    column_list=', '.join("'"+n+"'" for n in names)
+    fields.extend(f"CAST(JSON_VALUE(observation, '$[{i+1}]') AS FLOAT64) AS {name}" for i,name in enumerate(aliases))
+    column_list=', '.join("'"+n+"'" for n in aliases)
     # Use an indexed trading-bar clock, not real timestamps across market closures.
     # Only past context is provided, no future covariates or fabricated bars.
     return f"""WITH input AS (
@@ -54,23 +55,22 @@ def main():
     parser.add_argument('--location',default='EU')
     parser.add_argument('--interval',choices=['15m','1h'],default='15m')
     parser.add_argument('--context',type=int,choices=[256,512],default=512)
-    parser.add_argument('--evidence-directory',required=True)
-    parser.add_argument('--features',default=','.join(DEFAULT_FEATURES))
+    parser.add_argument('--covariates',required=True,help='Authorized point-in-time CSV with end_ms and available_ms')
     parser.add_argument('--output',required=True)
     parser.add_argument('--max-bytes-billed',type=int,default=10_000_000)
     parser.add_argument('--ack-billing',action='store_true')
     parser.add_argument('--ack-authorized-data-transfer',action='store_true')
     args=parser.parse_args()
     if not args.ack_billing or not args.ack_authorized_data_transfer:
-        parser.error('No request sent. Explicitly acknowledge Google charges and authorization to transfer Tauric data.')
+        parser.error('No request sent. Explicitly acknowledge Google charges and authorization to transfer the market data.')
     if not 1<=args.max_bytes_billed<=100_000_000:parser.error('Invalid compute-byte limit; token billing is separately charged')
     output=Path(args.output).expanduser().resolve();repo=Path(__file__).resolve().parents[1]
     if output==repo or repo in output.parents:parser.error('Private output must be outside the repository')
     from google.cloud import bigquery
-    features=select_features(args.features.split(','))
-    bars=fetch_bars('tauric',args.interval,args.context)
-    names,values,known=align_evidence(bars,load_evidence(args.evidence_directory),features)
-    if any(v is None for v in values):parser.error('Insufficient point-in-time observations; capture more data first')
+    bars=fetch_bars('public',args.interval,args.context)
+    names,cov=load_past_covariates(args.covariates,bars)
+    query=build_sql(names)
+    values=cov.T.tolist()
     # One bounded request only. Maximum bytes billed caps compute, not model-token fees.
     horizon=INTERVAL_CONFIG[args.interval]['horizon']
     records=[[float(b['close']),*v] for b,v in zip(bars,values)]
@@ -80,14 +80,14 @@ def main():
         bigquery.ScalarQueryParameter('context','INT64',args.context),
         bigquery.ScalarQueryParameter('horizon','INT64',horizon)])
     client=bigquery.Client(project=args.project,location=args.location)
-    job=client.query(build_sql(names),job_config=config,location=args.location)
+    job=client.query(query,job_config=config,location=args.location)
     try:forecast=validate_result(job.result(timeout=90),horizon)
     except Exception:
         try:job.cancel()
         except Exception:pass
         raise RuntimeError('Managed research request did not complete successfully') from None
     import time
-    atomic_private_json(output,{'schemaVersion':'managed-timesfm3-v1','marketSource':'TAURIC_RESEARCH','model':'TimesFM 3.0 (BigQuery)','executionEligible':False,'generatedAt':iso(time.time()*1000),'origin':iso(bars[-1]['end']),'contract':bars[-1]['contract'],'horizonMode':'trading-bars','interval':args.interval,'features':names,'forecast':forecast})
+    atomic_private_json(output,{'schemaVersion':'managed-timesfm3-v1','marketSource':'COMEX_PUBLIC','model':'TimesFM 3.0 (BigQuery)','executionEligible':False,'generatedAt':iso(time.time()*1000),'origin':iso(bars[-1]['end']),'contract':bars[-1].get('contract'),'horizonMode':'trading-bars','interval':args.interval,'features':names,'forecast':forecast})
     print('Private managed model research forecast saved; no trades authorized')
 
 if __name__=='__main__':main()

@@ -54,7 +54,7 @@ class AuditTests(unittest.TestCase):
         self.assertEqual((out['resolved'],out['scored'],out['overlapping']),(3,2,1))
         self.assertFalse(result['executionEligible'])
     def test_reject_wrong_source_schema_and_future_publication(self):
-        f=forecast(2);f['marketSource']='TAURIC_RESEARCH'
+        f=forecast(2);f['marketSource']='UNVERIFIED_PRIVATE'
         with self.assertRaises(ValueError):
             update(None,f,COMMIT,BARS[2]['end']+2000,{'15m':BARS},BARS[-1]['end'])
         malformed=run();malformed['schemaVersion']='other'

@@ -1,4 +1,4 @@
-"""TimesFM 2.5 research forecasts. Public GC=F or explicitly selected private Tauric."""
+"""TimesFM 2.5 research forecasts from public GC=F completed bars."""
 from __future__ import annotations
 import argparse,json,sys
 from datetime import datetime,timezone
@@ -13,14 +13,10 @@ SOURCE_REPO='https://github.com/google-research/timesfm'
 
 def fetch_bars(source,interval,limit):
     if source=='public':return fetch_comex_bars(interval,limit)
-    if source=='tauric':
-        from tauric_history import fetch_tauric_bars
-        return fetch_tauric_bars(interval,limit)
     raise ValueError('Unknown research source')
 
 def source_meta(source):
     if source=='public':return {'asset':'GC=F','marketSource':'COMEX_PUBLIC','symbolLabel':'COMEX GC=F (delayed rolling futures research)'}
-    if source=='tauric':return {'asset':'GC=F','marketSource':'TAURIC_RESEARCH','symbolLabel':'COMEX gold (private, finalized research bars)'}
     raise ValueError('Unknown research source')
 
 def load_timesfm_model(max_context=512,max_horizon=64):
@@ -55,8 +51,7 @@ def generate_all_forecasts(intervals=None,model=None,source='public'):
     return {'updatedAt':datetime.now(timezone.utc).isoformat(),**source_meta(source),'horizonMode':'trading-bars','model':MODEL_ID,'sourceRepo':SOURCE_REPO,'policyVersion':POLICY_VERSION,'executionEligible':False,'timeframes':result}
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',default='forecast.json');parser.add_argument('--intervals',default='15m,1h,4h');parser.add_argument('--source',choices=['public','tauric'],default='public');args=parser.parse_args()
-    if args.source=='tauric' and args.output=='forecast.json':parser.error('Use an explicit private output path for Tauric data (never publish the file)')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',default='forecast.json');parser.add_argument('--intervals',default='15m,1h,4h');parser.add_argument('--source',choices=['public'],default='public');args=parser.parse_args()
     payload=generate_all_forecasts([s.strip() for s in args.intervals.split(',') if s.strip()],source=args.source)
     out=Path(args.output);out.parent.mkdir(parents=True,exist_ok=True);out.write_text(json.dumps(payload,indent=2,allow_nan=False),encoding='utf-8');print(f'Wrote TimesFM research forecast ({args.source})');return 0
 

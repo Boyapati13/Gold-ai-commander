@@ -315,7 +315,7 @@ export interface TimesFmTimeframeForecast {
 }
 
 export interface TimesFmForecastResponse {
-  marketSource: 'COMEX_PUBLIC' | 'TAURIC_RESEARCH';
+  marketSource: 'COMEX_PUBLIC';
   policyVersion?: string;
   executionEligible?: false;
   horizonMode: 'trading-bars';
