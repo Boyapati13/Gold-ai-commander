@@ -1,13 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BarChart3, ExternalLink, RefreshCw } from 'lucide-react';
+import { BarChart3, RefreshCw } from 'lucide-react';
 import { fetchTimesFmBacktest } from '../services/timesfmService';
 import { TimesFmBacktestInterval, TimesFmBacktestResponse } from '../types';
 
-function fmtUsd(val: number): string {
+function fmtUsd(val: number | null | undefined): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return '0.00';
   return val.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+}
+
+function fmtNum(val: number | null | undefined, decimals = 2): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
+  return val.toFixed(decimals);
 }
 
 const EquityCurveChart: React.FC<{ data: TimesFmBacktestInterval }> = ({ data }) => {
@@ -20,8 +26,9 @@ const EquityCurveChart: React.FC<{ data: TimesFmBacktestInterval }> = ({ data })
 
   const geo = useMemo(() => {
     const pts = data.equityCurve;
-    if (pts.length < 2) return null;
-    const vals = pts.map((p) => p.equity);
+    if (!Array.isArray(pts) || pts.length < 2) return null;
+    const vals = pts.map((p) => p.equity).filter(Number.isFinite);
+    if (vals.length < 2) return null;
     const minRaw = Math.min(...vals, 10000);
     const maxRaw = Math.max(...vals, 10000);
     const margin = Math.max((maxRaw - minRaw) * 0.14, 25);
@@ -37,7 +44,7 @@ const EquityCurveChart: React.FC<{ data: TimesFmBacktestInterval }> = ({ data })
       .map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(p.equity).toFixed(1)}`)
       .join(' ');
     const baseY = yAt(10000);
-    const lastEq = pts[pts.length - 1].equity;
+    const lastEq = pts[pts.length - 1]?.equity ?? 10000;
 
     const grid = [0, 0.5, 1].map((t) => {
       const v = minVal + (maxVal - minVal) * (1 - t);
@@ -76,7 +83,7 @@ const EquityCurveChart: React.FC<{ data: TimesFmBacktestInterval }> = ({ data })
               fontSize="10"
               fontFamily="IBM Plex Mono, monospace"
             >
-              ${g.v.toFixed(0)}
+              ${Math.round(g.v)}
             </text>
           </g>
         ))}
@@ -118,8 +125,8 @@ const TimesFmBacktestSection: React.FC = () => {
     try {
       const res = await fetchTimesFmBacktest();
       setData(res);
-      const keys = Object.keys(res.timeframes);
-      if (keys.length > 0 && !res.timeframes[selectedTf]) {
+      const keys = Object.keys(res.timeframes || {});
+      if (keys.length > 0 && (!selectedTf || !res.timeframes[selectedTf])) {
         setSelectedTf(keys[0]);
       }
     } catch (err: any) {
@@ -132,8 +139,7 @@ const TimesFmBacktestSection: React.FC = () => {
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [load]);
 
   const active = data?.timeframes?.[selectedTf] || null;
   const notPublished = error?.startsWith('BACKTEST_NOT_PUBLISHED');
@@ -188,7 +194,7 @@ const TimesFmBacktestSection: React.FC = () => {
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              {Object.values(data.timeframes).map((tf) => {
+              {Object.values(data.timeframes || {}).map((tf) => {
                 const isSelected = tf.intervalKey === active.intervalKey;
                 return (
                   <button
@@ -201,15 +207,15 @@ const TimesFmBacktestSection: React.FC = () => {
                         : 'border-white/[0.08] bg-[#0b0e12] text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {tf.interval} · Hit {tf.directionalHitRatePct.toFixed(1)}% · Net{' '}
-                    {tf.netReturnPct >= 0 ? '+' : ''}
-                    {tf.netReturnPct.toFixed(2)}%
+                    {tf.interval} · Hit {fmtNum(tf.directionalHitRatePct, 1)}% · Net{' '}
+                    {(tf.netReturnPct ?? 0) >= 0 ? '+' : ''}
+                    {fmtNum(tf.netReturnPct, 2)}%
                   </button>
                 );
               })}
             </div>
             <div className="font-mono text-[11px] text-slate-500 tabular-nums">
-              {active.startTime.slice(0, 10)} → {active.endTime.slice(0, 10)}
+              {active.startTime?.slice(0, 10)} → {active.endTime?.slice(0, 10)}
             </div>
           </div>
 
@@ -218,14 +224,14 @@ const TimesFmBacktestSection: React.FC = () => {
               <div className="text-[11px] text-slate-500">Directional Hit Rate</div>
               <div
                 className={`mt-1 font-mono text-lg font-bold tabular-nums ${
-                  active.directionalHitRatePct >= 55
+                  (active.directionalHitRatePct ?? 0) >= 55
                     ? 'text-emerald-400'
-                    : active.directionalHitRatePct >= 48
+                    : (active.directionalHitRatePct ?? 0) >= 48
                       ? 'text-gold-300'
                       : 'text-red-400'
                 }`}
               >
-                {active.directionalHitRatePct.toFixed(1)}%
+                {fmtNum(active.directionalHitRatePct, 1)}%
               </div>
               <div className="text-[10px] text-slate-500">{active.windows} windows</div>
             </div>
@@ -233,7 +239,7 @@ const TimesFmBacktestSection: React.FC = () => {
             <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
               <div className="text-[11px] text-slate-500">q10–q90 Coverage</div>
               <div className="mt-1 font-mono text-lg font-bold text-slate-100 tabular-nums">
-                {active.bandCoveragePct.toFixed(1)}%
+                {fmtNum(active.bandCoveragePct, 1)}%
               </div>
               <div className="text-[10px] text-slate-500">Target ≈ 80%</div>
             </div>
@@ -242,25 +248,25 @@ const TimesFmBacktestSection: React.FC = () => {
               <div className="text-[11px] text-slate-500">Net Return (after fees)</div>
               <div
                 className={`mt-1 font-mono text-lg font-bold tabular-nums ${
-                  active.netReturnPct >= 0 ? 'text-emerald-400' : 'text-red-400'
+                  (active.netReturnPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
                 }`}
               >
-                {active.netReturnPct >= 0 ? '+' : ''}
-                {active.netReturnPct.toFixed(2)}%
+                {(active.netReturnPct ?? 0) >= 0 ? '+' : ''}
+                {fmtNum(active.netReturnPct, 2)}%
               </div>
               <div className="text-[10px] text-slate-500 tabular-nums">
-                B&amp;H {active.buyHoldReturnPct >= 0 ? '+' : ''}
-                {active.buyHoldReturnPct.toFixed(2)}%
+                B&amp;H {(active.buyHoldReturnPct ?? 0) >= 0 ? '+' : ''}
+                {fmtNum(active.buyHoldReturnPct, 2)}%
               </div>
             </div>
 
             <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-3.5">
               <div className="text-[11px] text-slate-500">Profit Factor / WR</div>
               <div className="mt-1 font-mono text-lg font-bold text-slate-100 tabular-nums">
-                {active.profitFactor==null?'N/A':active.profitFactor.toFixed(2)}
+                {active.profitFactor == null ? 'N/A' : fmtNum(active.profitFactor, 2)}
               </div>
               <div className="text-[10px] text-slate-500 tabular-nums">
-                {active.tradesTaken} trades · {active.winRatePct.toFixed(1)}% WR
+                {active.tradesTaken} trades · {fmtNum(active.winRatePct, 1)}% WR
               </div>
             </div>
 
@@ -270,15 +276,45 @@ const TimesFmBacktestSection: React.FC = () => {
                 ${fmtUsd(active.maeUsd)}
               </div>
               <div className="text-[10px] text-slate-500 tabular-nums">
-                MAPE {active.mapePct.toFixed(2)}% · DD {active.maxDrawdownPct.toFixed(2)}%
+                MAPE {fmtNum(active.mapePct, 2)}% · DD {fmtNum(active.maxDrawdownPct, 2)}%
               </div>
             </div>
           </div>
 
           <div className="rounded-xl border border-white/10 p-4 space-y-2">
             <h3 className="text-sm font-semibold text-slate-200">Validation · research only</h3>
-            {data.policyVersion?<div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-slate-400"><div>Last-close baseline MAE<div className="text-lg font-mono text-slate-200">{active.naiveMaeUsd==null?'—':`$${fmtUsd(active.naiveMaeUsd)}`}</div></div><div>MAE improvement<div className="text-lg font-mono text-slate-200">{active.maeSkillVsLastClosePct==null?'—':`${active.maeSkillVsLastClosePct.toFixed(1)}%`}</div></div><div>Momentum baseline<div className="text-lg font-mono text-slate-200">{active.momentumDirectionalHitRatePct==null?'—':`${active.momentumDirectionalHitRatePct.toFixed(1)}%`}</div></div><div>Test sample<div className="text-lg font-mono text-slate-200">{active.windows} windows</div></div></div>:<p className="text-xs text-amber-200">Previous methodology. The updated aligned-horizon backtest has not been published yet.</p>}
-            <p className="text-xs text-slate-400">{active.tradesTaken<30?'Small directional trade sample; results are inconclusive. ':''}Simulated research returns are not prop-firm performance. Forecast skill, real spreads, latency and account limits require further testing.</p>
+            {data.policyVersion ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-slate-400">
+                <div>
+                  Last-close baseline MAE
+                  <div className="text-lg font-mono text-slate-200">
+                    {active.naiveMaeUsd == null ? '—' : `$${fmtUsd(active.naiveMaeUsd)}`}
+                  </div>
+                </div>
+                <div>
+                  MAE improvement
+                  <div className="text-lg font-mono text-slate-200">
+                    {active.maeSkillVsLastClosePct == null ? '—' : `${fmtNum(active.maeSkillVsLastClosePct, 1)}%`}
+                  </div>
+                </div>
+                <div>
+                  Momentum baseline
+                  <div className="text-lg font-mono text-slate-200">
+                    {active.momentumDirectionalHitRatePct == null ? '—' : `${fmtNum(active.momentumDirectionalHitRatePct, 1)}%`}
+                  </div>
+                </div>
+                <div>
+                  Test sample
+                  <div className="text-lg font-mono text-slate-200">{active.windows} windows</div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-amber-200">Previous methodology. The updated aligned-horizon backtest has not been published yet.</p>
+            )}
+            <p className="text-xs text-slate-400">
+              {(active.tradesTaken ?? 0) < 30 ? 'Small directional trade sample; results are inconclusive. ' : ''}
+              Simulated research returns are not prop-firm performance. Forecast skill, real spreads, latency and account limits require further testing.
+            </p>
           </div>
           <EquityCurveChart data={active} />
 
@@ -296,61 +332,64 @@ const TimesFmBacktestSection: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05]">
-                {active.windowsDetail.slice(-12).reverse().map((w, idx) => (
-                  <tr key={idx} className="hover:bg-white/[0.02]">
-                    <td className="px-4 py-2 font-mono text-slate-400 whitespace-nowrap">
-                      {new Date(w.entryTime).toLocaleString('en-GB',{timeZone:'Europe/Malta',dateStyle:'short',timeStyle:'short'})}
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono text-slate-200 tabular-nums">
-                      ${fmtUsd(w.entryPrice)}
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono text-gold-300 tabular-nums">
-                      ${fmtUsd(w.predQ50)}{' '}
-                      <span className="text-[10px] text-slate-500">
-                        ({w.predMovePct >= 0 ? '+' : ''}
-                        {w.predMovePct.toFixed(2)}%)
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono text-slate-100 tabular-nums">
-                      ${fmtUsd(w.actualExit)}{' '}
-                      <span className="text-[10px] text-slate-500">
-                        ({w.actualMovePct >= 0 ? '+' : ''}
-                        {w.actualMovePct.toFixed(2)}%)
-                      </span>
-                    </td>
-                    <td
-                      className={`px-4 py-2 font-mono font-semibold ${
-                        w.signal === 'LONG'
-                          ? 'text-emerald-400'
-                          : w.signal === 'SHORT'
-                            ? 'text-red-400'
-                            : 'text-slate-500'
-                      }`}
-                    >
-                      {w.signal}
-                    </td>
-                    <td
-                      className={`px-4 py-2 text-right font-mono font-semibold tabular-nums ${
-                        w.signal === 'SKIP'
-                          ? 'text-slate-500'
-                          : w.tradeRetPct >= 0
+                {Array.isArray(active.windowsDetail) &&
+                  active.windowsDetail.slice(-12).reverse().map((w, idx) => (
+                    <tr key={idx} className="hover:bg-white/[0.02]">
+                      <td className="px-4 py-2 font-mono text-slate-400 whitespace-nowrap">
+                        {w.entryTime
+                          ? new Date(w.entryTime).toLocaleString('en-GB', { timeZone: 'Europe/Malta', dateStyle: 'short', timeStyle: 'short' })
+                          : '—'}
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono text-slate-200 tabular-nums">
+                        ${fmtUsd(w.entryPrice)}
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono text-gold-300 tabular-nums">
+                        ${fmtUsd(w.predQ50)}{' '}
+                        <span className="text-[10px] text-slate-500">
+                          ({(w.predMovePct ?? 0) >= 0 ? '+' : ''}
+                          {fmtNum(w.predMovePct, 2)}%)
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono text-slate-100 tabular-nums">
+                        ${fmtUsd(w.actualExit)}{' '}
+                        <span className="text-[10px] text-slate-500">
+                          ({(w.actualMovePct ?? 0) >= 0 ? '+' : ''}
+                          {fmtNum(w.actualMovePct, 2)}%)
+                        </span>
+                      </td>
+                      <td
+                        className={`px-4 py-2 font-mono font-semibold ${
+                          w.signal === 'LONG'
                             ? 'text-emerald-400'
-                            : 'text-red-400'
-                      }`}
-                    >
-                      {w.signal === 'SKIP'
-                        ? '—'
-                        : `${w.tradeRetPct >= 0 ? '+' : ''}${w.tradeRetPct.toFixed(2)}%`}
-                    </td>
-                    <td
-                      className={`px-4 py-2 font-mono text-[11px] ${
-                        w.inBand ? 'text-emerald-400' : 'text-red-400'
-                      }`}
-                    >
-                      {w.inBand ? 'YES' : 'MISS'}
-                    </td>
-                  </tr>
-                ))}
+                            : w.signal === 'SHORT'
+                              ? 'text-red-400'
+                              : 'text-slate-500'
+                        }`}
+                      >
+                        {w.signal || '—'}
+                      </td>
+                      <td
+                        className={`px-4 py-2 text-right font-mono font-semibold tabular-nums ${
+                          w.signal === 'SKIP'
+                            ? 'text-slate-500'
+                            : (w.tradeRetPct ?? 0) >= 0
+                              ? 'text-emerald-400'
+                              : 'text-red-400'
+                        }`}
+                      >
+                        {w.signal === 'SKIP'
+                          ? '—'
+                          : `${(w.tradeRetPct ?? 0) >= 0 ? '+' : ''}${fmtNum(w.tradeRetPct, 2)}%`}
+                      </td>
+                      <td
+                        className={`px-4 py-2 font-mono text-[11px] ${
+                          w.inBand ? 'text-emerald-400' : 'text-red-400'
+                        }`}
+                      >
+                        {w.inBand ? 'YES' : 'MISS'}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
@@ -361,4 +400,3 @@ const TimesFmBacktestSection: React.FC = () => {
 };
 
 export default TimesFmBacktestSection;
-
