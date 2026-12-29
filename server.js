@@ -31,6 +31,7 @@ import {
   saveNinjaTraderSession,
 } from './research/ninjatrader-oauth.js';
 import { readMassiveConfig, authorizedMassiveFeed, createMassiveFeed } from './research/massive-futures.js';
+import {readDesktopConfig,createDesktopFeed} from './research/ninjatrader-desktop.js';
 import { computeNewsStrategyStudy } from './research/news-strategy.js';
 import { computeLiveGoldEventReactions } from './research/event-reactions.js';
 
@@ -58,7 +59,10 @@ const NT_STATE_COOKIE_OPTS = {
 };
 
 // Private, read-only exchange data. Never proxy licensed market data without authentication.
+const desktopConfig=readDesktopConfig();
 const massiveConfig = readMassiveConfig();
+if(desktopConfig&&massiveConfig)throw Error('Choose exactly one private market feed.');
+const desktopFeed=desktopConfig?createDesktopFeed(desktopConfig):null;
 const massiveFeed = massiveConfig ? createMassiveFeed(massiveConfig) : null;
 const massiveOrigin = process.env.MASSIVE_APP_ORIGIN || '';
 function allowMarketFeedOrigin(req, res, next) {
@@ -66,7 +70,7 @@ function allowMarketFeedOrigin(req, res, next) {
   res.setHeader('Vary', 'Origin');
   const origin = req.headers.origin;
   if (origin && origin !== `${req.protocol}://${req.get('host')}`) {
-    if (!massiveOrigin || origin !== massiveOrigin) return res.sendStatus(403);
+    if (origin!==massiveOrigin && !(desktopConfig&&origin==='https://localhost')) return res.sendStatus(403);
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization');
@@ -75,10 +79,10 @@ function allowMarketFeedOrigin(req, res, next) {
 }
 app.options('/api/market-feed', allowMarketFeedOrigin, (_req, res) => res.sendStatus(204));
 app.get('/api/market-feed', allowMarketFeedOrigin, async (req, res) => {
-  if (!massiveFeed) return res.status(503).json({status:'not-configured'});
-  if (!authorizedMassiveFeed(req.headers.authorization, massiveConfig)) return res.status(401).json({status:'not-authorized'});
+  if (!desktopFeed&&!massiveFeed) return res.status(503).json({status:'not-configured'});
+  if (!authorizedMassiveFeed(req.headers.authorization, desktopConfig??massiveConfig)) return res.status(401).json({status:'not-authorized'});
   try {
-    return res.json(await massiveFeed());
+    return res.json(await (desktopFeed??massiveFeed)());
   } catch {
     return res.status(502).json({status:'unavailable'});
   }
@@ -400,7 +404,7 @@ app.get('*', (req, res) => {
   });
 });
 
-app.listen(port, process.env.HOST || (massiveConfig ? '127.0.0.1' : '0.0.0.0'), () => {
+app.listen(port, desktopConfig?'127.0.0.1':process.env.HOST || (massiveConfig ? '127.0.0.1' : '0.0.0.0'), () => {
   const stopMonitor = startAlertMonitor();
   if (stopMonitor) console.log('Optional Telegram signal/news monitor enabled');
   console.log(`Aurum Gold Desk server running on port ${port}`);

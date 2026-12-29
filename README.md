@@ -277,3 +277,16 @@ bid/ask spread. A recent snapshot is still read-only and not a verified
 executable feed. Screen alerts require the app to stay open; no native
 background push was added. No automatic orders, paid provider activation or
 changes to TimesFM model licensing are included.
+
+
+## NinjaTrader Desktop direct feed (Windows + Android)
+
+For a licensed NinjaTrader 8 Desktop chart, see [desktop setup](desktop/README.md).
+The source-only NinjaScript publisher exports fixed-expiry GC/MGC one-minute
+OHLC and recent received quotes to a local file. The Windows application reads
+it through the existing authenticated private market feed route, and the optional
+Android connection works through a private HTTPS network. No trading permissions,
+MCP OAuth or paid hosting are required for the local bridge. Receipt times and
+technical research are not proof of a real-time entitlement, executable prices
+or a validated strategy. Never expose the feed publicly. Windows indicator
+compilation and licensed device testing must be performed on the user's laptop.
