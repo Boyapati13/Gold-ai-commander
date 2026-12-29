@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Activity, LockKeyhole, RefreshCw, Radio, ShieldCheck, Clock, ChartCandlestick, ArrowRight } from 'lucide-react';
 import { BrokerCandleChart } from './FuturesDecisionPanel';
 import TradingViewResearchView from './TradingViewResearchView';
+import TauricResearchPanel from './TauricResearchPanel';
 
 type Feed = {status:'available'; source:string; product:string; ticker:string; expiry:string;
   mode:'historical'|'delayed'|'realtime'; interval:'1min'; bars:{time:number;open:number;high:number;low:number;close:number;volume:number}[];
@@ -33,7 +34,7 @@ function validateOrigin(raw:string) {
   return u.origin;
 }
 
-export default function MarketFeedView() {
+export default function MarketFeedView({profile}:{profile:string|null}) {
   const [connection,setConnection] = useState<Connection|null>(activeConnection);
   const [origin,setOrigin]=useState(activeConnection?.origin||'');
   const [passcode,setPasscode]=useState('');
@@ -130,6 +131,7 @@ export default function MarketFeedView() {
         </form>
       </details>
     </div>
+    {profile!==null&&<TauricResearchPanel key={profile} profile={profile}/>}
     <details className="rounded-xl border border-white/[0.09] bg-[#11161d] p-4" onToggle={e=>setResearch(e.currentTarget.open)}>
       <summary className="cursor-pointer text-sm font-medium text-slate-300">Personal TradingView research</summary>
       {research&&<TradingViewResearchView/>}

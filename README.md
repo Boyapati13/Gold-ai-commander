@@ -201,3 +201,9 @@ and simple last-close, momentum and range benchmarks. No forecast authorizes tra
 confirmed alerts. TimesFM 3.0 remains an optional offline challenger, with point-in-time
 CSV covariates, and an explicitly authorized Google BigQuery research path. No billing is
 enabled automatically. See [TimesFM research guide](timesfm_service/README.md).
+
+### Personal Tauric research (bring your own key)
+
+In **Market feed → Tauric · Personal API key**, enter your own key and choose a separate unlock passphrase (at least 12 characters). The app encrypts the key with AES-256-GCM and a PBKDF2-SHA-256 derived key (600,000 iterations, random salt and IV), then saves only the encrypted record in local storage, scoped to the current signed-in profile or guest profile. No key is synced to Firebase, stored in the repository, sent to the app server, or included in the APK. Lock, remove, or re-enter the key from the same panel. It locks when leaving the panel, changing accounts, or backgrounding the app; the passphrase is needed again. Clearing app/site data removes the vault. This is passphrase encryption, not a hardware-backed Android Keystore; an unlocked or compromised device/app context can still access the key.
+
+Read-only requests go directly to `https://api.tauric.ai` (native Capacitor HTTP on Android, browser fetch on HTTPS web). A browser may be blocked by Tauric CORS; there is deliberately no shared proxy fallback. Account verification, the COMEX continuous quote, cross-asset gauges, CFTC positioning, and cited gold headlines are separate from the live trading feed, alerts, and TimesFM. Data is held in memory while the panel is open and unlocked. No background collection, account AI calls, automatic order execution, or claimed trading accuracy improvement. Actual API entitlements and device connectivity must be confirmed with your own key. Respect the provider's data usage terms and quotas.

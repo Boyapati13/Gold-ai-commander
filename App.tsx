@@ -118,7 +118,7 @@ const App: React.FC = () => {
 
           {activeSection === 'BACKTEST' && <BacktesterView />}
 
-          {activeSection === 'TV_RESEARCH' && <MarketFeedView />}
+          {activeSection === 'TV_RESEARCH' && <MarketFeedView profile={cloud.authReady?(cloud.user?'account:'+cloud.user.uid:'guest'):null} />}
 
           {activeSection === 'RISK' && (
             <RiskJournalView
