@@ -126,16 +126,14 @@ const TimesFmBacktestSection: React.FC = () => {
       const res = await fetchTimesFmBacktest();
       setData(res);
       const keys = Object.keys(res.timeframes || {});
-      if (keys.length > 0 && (!selectedTf || !res.timeframes[selectedTf])) {
-        setSelectedTf(keys[0]);
-      }
+      setSelectedTf(current => res.timeframes[current] ? current : keys[0]);
     } catch (err: any) {
       setData(null);
       setError(err?.message || 'Unable to fetch TimesFM backtest report.');
     } finally {
       setLoading(false);
     }
-  }, [selectedTf]);
+  }, []);
 
   useEffect(() => {
     load();
@@ -207,9 +205,8 @@ const TimesFmBacktestSection: React.FC = () => {
                         : 'border-white/[0.08] bg-[#0b0e12] text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {tf.interval} · Hit {fmtNum(tf.directionalHitRatePct, 1)}% · Net{' '}
-                    {(tf.netReturnPct ?? 0) >= 0 ? '+' : ''}
-                    {fmtNum(tf.netReturnPct, 2)}%
+                    {tf.interval} · Hit {tf.directionalSampleCount === 0 ? '—' : fmtNum(tf.directionalHitRatePct, 1) + '%'} · {tf.tradesTaken ? 'Net' : 'No trades'}{' '}
+                    {tf.tradesTaken > 0 && ((tf.netReturnPct ?? 0) >= 0 ? '+' : '') + fmtNum(tf.netReturnPct, 2) + '%'}
                   </button>
                 );
               })}
@@ -231,7 +228,7 @@ const TimesFmBacktestSection: React.FC = () => {
                       : 'text-red-400'
                 }`}
               >
-                {fmtNum(active.directionalHitRatePct, 1)}%
+                {active.directionalSampleCount === 0 ? '—' : fmtNum(active.directionalHitRatePct, 1) + '%'}
               </div>
               <div className="text-[10px] text-slate-500">{active.windows} windows</div>
             </div>
@@ -251,8 +248,7 @@ const TimesFmBacktestSection: React.FC = () => {
                   (active.netReturnPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
                 }`}
               >
-                {(active.netReturnPct ?? 0) >= 0 ? '+' : ''}
-                {fmtNum(active.netReturnPct, 2)}%
+                {active.tradesTaken ? ((active.netReturnPct ?? 0) >= 0 ? '+' : '') + fmtNum(active.netReturnPct, 2) + '%' : '—'}
               </div>
               <div className="text-[10px] text-slate-500 tabular-nums">
                 B&amp;H {(active.buyHoldReturnPct ?? 0) >= 0 ? '+' : ''}
@@ -266,7 +262,7 @@ const TimesFmBacktestSection: React.FC = () => {
                 {active.profitFactor == null ? 'N/A' : fmtNum(active.profitFactor, 2)}
               </div>
               <div className="text-[10px] text-slate-500 tabular-nums">
-                {active.tradesTaken} trades · {fmtNum(active.winRatePct, 1)}% WR
+                {active.tradesTaken ? active.tradesTaken + ' trades · ' + fmtNum(active.winRatePct, 1) + '% WR' : 'No qualifying trades'}
               </div>
             </div>
 
@@ -276,13 +272,14 @@ const TimesFmBacktestSection: React.FC = () => {
                 ${fmtUsd(active.maeUsd)}
               </div>
               <div className="text-[10px] text-slate-500 tabular-nums">
-                MAPE {fmtNum(active.mapePct, 2)}% · DD {fmtNum(active.maxDrawdownPct, 2)}%
+                MAPE {fmtNum(active.mapePct, 2)}% · DD {active.tradesTaken ? fmtNum(active.maxDrawdownPct, 2) + '%' : '—'}
               </div>
             </div>
           </div>
 
           <div className="rounded-xl border border-white/10 p-4 space-y-2">
             <h3 className="text-sm font-semibold text-slate-200">Validation · research only</h3>
+            <p className="text-xs font-medium text-amber-300">No validated trading edge. {active.tradesTaken === 0 ? 'The strategy skipped every tested window.' : 'Simulated results do not authorize execution.'}</p>
             {data.policyVersion ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-slate-400">
                 <div>
@@ -316,7 +313,27 @@ const TimesFmBacktestSection: React.FC = () => {
               Simulated research returns are not prop-firm performance. Forecast skill, real spreads, latency and account limits require further testing.
             </p>
           </div>
-          <EquityCurveChart data={active} />
+          {active.rangeBaseline && <div className="rounded-xl border border-white/10 p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-200">Range forecast vs historical benchmark</h3>
+            <div className="grid grid-cols-3 gap-2 text-xs text-slate-400">
+              <div>Measure</div><div>TimesFM</div><div>Past returns</div>
+              <div>Coverage</div><div className="font-mono text-slate-100">{fmtNum(active.bandCoveragePct,1)}%</div><div className="font-mono text-slate-100">{fmtNum(active.rangeBaseline.coveragePct,1)}%</div>
+              <div>Avg. width</div><div className="font-mono text-slate-100">${fmtUsd(active.rangeBaseline.modelMeanBandWidthUsd)}</div><div className="font-mono text-slate-100">${fmtUsd(active.rangeBaseline.meanBandWidthUsd)}</div>
+              <div>Range score</div><div className="font-mono text-slate-100">{fmtNum(active.meanIntervalScore,2)}</div><div className="font-mono text-slate-100">{fmtNum(active.rangeBaseline.meanIntervalScore,2)}</div>
+            </div>
+            <p className="text-xs text-slate-400">Lower score is better: it penalizes wide ranges and misses. {active.rangeBaseline.scoreSkillPct != null && `TimesFM improvement: ${fmtNum(active.rangeBaseline.scoreSkillPct,1)}%.`}</p>
+          </div>}
+          {active.gateDiagnostics && <div className="rounded-xl border border-white/10 p-4 space-y-2">
+            <h3 className="text-sm font-semibold text-slate-200">Why the policy waited</h3>
+            <div className="flex h-2.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+              {([['moveOnly','bg-slate-500'],['uncertaintyOnly','bg-amber-500'],['both','bg-orange-400'],['qualified','bg-emerald-500']] as const).map(([k,color]) => <div key={k} className={color} style={{width: `${100*active.gateDiagnostics![k]/active.windows}%`}} />)}
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs text-slate-400">
+              <div>Move too small: {active.gateDiagnostics.moveOnly}</div><div>Uncertainty too high: {active.gateDiagnostics.uncertaintyOnly}</div>
+              <div>Both: {active.gateDiagnostics.both}</div><div>Qualified: {active.gateDiagnostics.qualified}</div>
+            </div>
+          </div>}
+          {active.tradesTaken > 0 && <EquityCurveChart data={active} />}
 
           <div className="overflow-x-auto rounded-lg border border-white/[0.06] bg-[#0b0e12]">
             <table className="w-full min-w-[700px] border-collapse text-left text-xs">

@@ -45,3 +45,33 @@ python compare_models.py --ack-non-commercial-research --source public --interva
 ```
 
 The comparison fetches one immutable bar window and applies 2.5 and 3.0 to identical forecast origins/horizons, with their distinct quantile indexes (2.5 median index 5; 3.0 index 4). Optional `--covariates /private/aligned.csv` adds a 3.0 past-only experiment. CSV columns are `end_ms,available_ms,dxy,...` (UTC millisecond timestamps plus one or more numeric features, from your authorized and timestamped historical dataset). Every matched observation must have actually been available by that bar's close; the program rejects late, missing, duplicate or nonfinite rows and never feeds future rows. No automatic external-variable history has been verified; the CSV option is an experimental interface, not a claim of improved accuracy. Use `--context 256|512|1024|2048` on development data and a separate untouched test period to compare settings. Consider prospective paper evaluation for genuinely unseen events. Benchmark results are not routed to the application or published.
+
+### Forward accuracy audit (public research only)
+
+The hourly forecast workflow also reads the previously published forecast and its
+Git commit timestamp (a conservative, second-resolution publication proxy, not
+a measured delivery timestamp). It retains the first forecast per origin and
+timeframe in `timesfm-data/forecast-audit.json`. Future outcomes are matched by the
+configured number of *completed trading bars*, not guessed calendar times.
+A prediction is excluded if its first future candle had already closed at
+publication, its origin is missing, or its anchor has changed. A pending
+prediction is never scored before its target is complete. Resolved predictions
+are not silently rewritten when a later run receives revised data.
+
+The rolling ledger retains up to 300 origins per timeframe. Scores use only
+chronologically chosen non-overlapping resolved windows; the UI also counts
+pending, excluded and overlapping candidates. MAE is compared with the
+last-close forecast; q10–q90 coverage, interval score and direction are reported
+without turning them into a probability of profitable trading. Temporary
+provider outages retain pending predictions; failed jobs may leave gaps. Public
+continuous GC=F can contain rolls, data delays and missing candles. Git commit
+time is not an authenticated order arrival time, and the first bar may be
+partly observed. This is not a trade simulation or a substitute for an audited
+live contract feed. The audit never enables alerts or execution.
+
+The historical backtest now reports the past-only empirical q10–q90 benchmark
+(non-overlapping horizon log returns within each input context), mean range
+width and interval score. Lower interval score is better; positive score skill
+means lower score than the empirical benchmark. Gate diagnostics count the
+windows excluded by insufficient move, uncertainty, or both. The fixed candidate
+policy remains unchanged, and no-trade reports do not establish profitability.

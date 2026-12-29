@@ -368,6 +368,8 @@ export interface TimesFmBacktestInterval {
   maeSkillVsLastClosePct?: number | null;
   momentumDirectionalHitRatePct?: number | null;
   meanIntervalScore?: number;
+  rangeBaseline?: { coveragePct: number; meanIntervalScore: number; meanBandWidthUsd: number; modelMeanBandWidthUsd: number; scoreSkillPct: number | null };
+  gateDiagnostics?: { moveOnly: number; uncertaintyOnly: number; both: number; qualified: number };
   directionalSampleCount?: number;
   validationStatus?: string;
   netReturnPct: number;
@@ -390,6 +392,29 @@ export interface TimesFmBacktestResponse {
   sourceRepo: string;
   methodology: string;
   timeframes: Record<string, TimesFmBacktestInterval>;
+}
+
+export interface TimesFmAuditInterval {
+  records: number;
+  pending: number;
+  excluded: number;
+  resolved: number;
+  scored: number;
+  overlapping: number;
+  directionalSamples: number;
+  maeUsd: number | null;
+  naiveMaeUsd: number | null;
+  maeSkillVsLastClosePct: number | null;
+  coveragePct: number | null;
+  meanIntervalScore: number | null;
+  directionalHitRatePct: number | null;
+}
+
+export interface TimesFmAuditResponse {
+  updatedAt: string;
+  unavailableIntervals?: string[];
+  timeframes: Record<'15m' | '1h' | '4h', TimesFmAuditInterval>;
+  executionEligible: false;
 }
 
 export interface BacktestStrategyResult {

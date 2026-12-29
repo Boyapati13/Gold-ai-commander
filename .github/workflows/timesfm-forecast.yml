@@ -42,6 +42,22 @@ jobs:
       - name: Validate forecast policy and provider parsing
         run: cd timesfm_service && python -m unittest discover -v
 
+      - name: Audit previously published forecasts against completed bars
+        continue-on-error: true
+        run: |
+          set -e
+          if git ls-remote --exit-code --heads origin timesfm-data >/dev/null 2>&1; then
+            git fetch --depth=100 origin timesfm-data:refs/remotes/origin/timesfm-data
+            if git cat-file -e origin/timesfm-data:forecast-audit.json 2>/dev/null; then
+              git show origin/timesfm-data:forecast-audit.json > /tmp/previous-audit.json
+            fi
+            if git cat-file -e origin/timesfm-data:forecast.json 2>/dev/null; then
+              git show origin/timesfm-data:forecast.json > /tmp/published-forecast.json
+              read -r hash seconds < <(git log -1 --format='%H %ct' origin/timesfm-data -- forecast.json)
+              python timesfm_service/forecast_audit.py --previous /tmp/previous-audit.json --published-forecast /tmp/published-forecast.json --commit "$hash" --published-seconds "$seconds" --output /tmp/forecast-audit.json
+            fi
+          fi
+
       - name: Run TimesFM 2.5 forecast (15m, 1h, 4h)
         run: |
           python timesfm_service/run_forecast.py --output /tmp/forecast.json --intervals 15m,1h,4h
@@ -59,5 +75,9 @@ jobs:
           fi
           cp /tmp/forecast.json forecast.json
           git add forecast.json
+          if test -s /tmp/forecast-audit.json; then
+            cp /tmp/forecast-audit.json forecast-audit.json
+            git add forecast-audit.json
+          fi
           git commit -m "chore: update TimesFM 2.5 Gold forecast"
           git push origin timesfm-data

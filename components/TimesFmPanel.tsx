@@ -12,6 +12,7 @@ import {
   loadTimesFmEndpoint,
   saveTimesFmEndpoint,
 } from '../services/timesfmService';
+import { forecastFresh } from '../utils/timesfmValidation.js';
 import {
   LiveSignal,
   TimesFmForecastResponse,
@@ -218,6 +219,8 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30000); return () => window.clearInterval(timer); }, []);
   const [endpointUrl, setEndpointUrl] = useState<string>(loadTimesFmEndpoint());
   const [draftUrl, setDraftUrl] = useState<string>(endpointUrl);
   const [showSettings, setShowSettings] = useState<boolean>(false);
@@ -229,31 +232,25 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
       const res = await fetchTimesFmForecast(url);
       setData(res);
       const keys = Object.keys(res.timeframes || {});
-      if (keys.length > 0 && (!selectedTf || !res.timeframes[selectedTf])) {
-        setSelectedTf(keys[0]);
-      }
+      setSelectedTf(current => res.timeframes[current] ? current : keys[0]);
     } catch (err: any) {
       setData(null);
       setError(err?.message || 'Unable to fetch TimesFM forecast.');
     } finally {
       setLoading(false);
     }
-  }, [selectedTf]);
+  }, []);
 
   useEffect(() => {
     loadForecast(endpointUrl);
   }, [endpointUrl, loadForecast]);
 
   const activeForecast = data?.timeframes?.[selectedTf] || null;
-  const fresh = useMemo(() => {
-    if (!data?.updatedAt) return false;
-    const ts = Date.parse(data.updatedAt);
-    return Number.isFinite(ts) && Date.now() - ts <= 12 * 3600_000;
-  }, [data?.updatedAt]);
+  const fresh = Boolean(data && activeForecast && forecastFresh(data, activeForecast, now));
 
   useEffect(() => {
     if (onSummaryChange) {
-      if (activeForecast) {
+      if (activeForecast && fresh) {
         onSummaryChange({
           bias: activeForecast.bias,
           expectedMovePct: activeForecast.expectedMovePct,
@@ -263,7 +260,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
         onSummaryChange(null);
       }
     }
-  }, [activeForecast, onSummaryChange]);
+  }, [activeForecast, fresh, onSummaryChange]);
 
   const handleSaveEndpoint = () => {
     const saved = saveTimesFmEndpoint(draftUrl);
@@ -416,7 +413,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
                         : 'border-white/[0.08] bg-[#0b0e12] text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {tf.interval} · {tf.bias === 'BULLISH' ? '↑' : tf.bias === 'BEARISH' ? '↓' : '→'}{' '}
+                    {tf.interval} · {forecastFresh(data, tf, now) ? (tf.bias === 'BULLISH' ? '↑' : tf.bias === 'BEARISH' ? '↓' : '→') : 'Historical'}{' '}
                     {(tf.expectedMovePct ?? 0) >= 0 ? '+' : ''}
                     {fmtNum(tf.expectedMovePct, 2)}%
                   </button>
@@ -436,15 +433,15 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
               <div className="text-[11px] text-slate-500">Projected Bias</div>
               <div
                 className={`mt-1 inline-flex items-center gap-1.5 font-display text-lg font-bold ${
-                  activeForecast.bias === 'BULLISH'
+                  !fresh ? 'text-slate-400' : activeForecast.bias === 'BULLISH'
                     ? 'text-emerald-400'
                     : activeForecast.bias === 'BEARISH'
                       ? 'text-red-400'
                       : 'text-gold-300'
                 }`}
               >
-                {activeForecast.bias === 'BULLISH' && <TrendingUp className="h-4 w-4" />}
-                {activeForecast.bias === 'BEARISH' && <TrendingDown className="h-4 w-4" />}
+                {fresh && activeForecast.bias === 'BULLISH' && <TrendingUp className="h-4 w-4" />}
+                {fresh && activeForecast.bias === 'BEARISH' && <TrendingDown className="h-4 w-4" />}
                 {fresh ? activeForecast.bias : `Historical ${activeForecast.bias}`}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">

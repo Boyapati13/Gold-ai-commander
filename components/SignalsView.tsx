@@ -45,6 +45,7 @@ import type { NotificationCenterState } from '../hooks/useNotificationCenter';
 import { NotificationPreview } from './NotificationCenter';
 import TimesFmPanel from './TimesFmPanel';
 import TimesFmBacktestSection from './TimesFmBacktestSection';
+import TimesFmAuditPanel from './TimesFmAuditPanel';
 import FuturesDecisionPanel from './FuturesDecisionPanel';
 import PreTradeDeskPanel from './PreTradeDeskPanel';
 import { toSafeFirestoreId } from '../services/firebase';
@@ -824,6 +825,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           liveSignal={liveSignal}
           onSummaryChange={setTimesFmSummary}
         />
+        <TimesFmAuditPanel />
         <TimesFmBacktestSection />
       </div>
 

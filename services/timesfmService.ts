@@ -1,5 +1,5 @@
-import { TimesFmBacktestResponse, TimesFmForecastResponse } from '../types';
-import { validForecast, validBacktest } from '../utils/timesfmValidation.js';
+import { TimesFmAuditResponse, TimesFmBacktestResponse, TimesFmForecastResponse } from '../types';
+import { validForecast, validBacktest, validForecastAudit } from '../utils/timesfmValidation.js';
 
 export const DEFAULT_TIMESFM_FEED_URL =
   'https://raw.githubusercontent.com/Boyapati13/Gold-ai-commander/timesfm-data/forecast.json';
@@ -87,3 +87,16 @@ export async function fetchTimesFmBacktest(
   return data;
 }
 
+
+
+export async function fetchTimesFmAudit(): Promise<TimesFmAuditResponse> {
+  const url = 'https://raw.githubusercontent.com/Boyapati13/Gold-ai-commander/timesfm-data/forecast-audit.json';
+  const res = await fetch(url + '?_t=' + Date.now(), {
+    headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'omit',
+    redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error('Forward audit unavailable');
+  const data = await res.json();
+  if (!validForecastAudit(data)) throw new Error('Forward audit invalid');
+  return data;
+}
