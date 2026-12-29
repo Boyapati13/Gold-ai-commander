@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "forward-audit-v1",
+  "asset": "GC=F",
+  "marketSource": "COMEX_PUBLIC",
+  "model": "google/timesfm-2.5-200m-pytorch",
+  "policyVersion": "volatility-band-v1",
+  "executionEligible": false,
+  "updatedAt": "2026-12-29T06:19:06.541000+00:00",
+  "retentionPerTimeframe": 300,
+  "timeframes": {
+    "15m": {
+      "records": 1,
+      "pending": 0,
+      "excluded": 1,
+      "resolved": 0,
+      "scored": 0,
+      "overlapping": 0,
+      "directionalSamples": 0,
+      "maeUsd": null,
+      "naiveMaeUsd": null,
+      "maeSkillVsLastClosePct": null,
+      "coveragePct": null,
+      "meanIntervalScore": null,
+      "directionalHitRatePct": null
+    },
+    "1h": {
+      "records": 1,
+      "pending": 0,
+      "excluded": 1,
+      "resolved": 0,
+      "scored": 0,
+      "overlapping": 0,
+      "directionalSamples": 0,
+      "maeUsd": null,
+      "naiveMaeUsd": null,
+      "maeSkillVsLastClosePct": null,
+      "coveragePct": null,
+      "meanIntervalScore": null,
+      "directionalHitRatePct": null
+    },
+    "4h": {
+      "records": 1,
+      "pending": 0,
+      "excluded": 1,
+      "resolved": 0,
+      "scored": 0,
+      "overlapping": 0,
+      "directionalSamples": 0,
+      "maeUsd": null,
+      "naiveMaeUsd": null,
+      "maeSkillVsLastClosePct": null,
+      "coveragePct": null,
+      "meanIntervalScore": null,
+      "directionalHitRatePct": null
+    }
+  },
+  "records": {
+    "15m": [
+      {
+        "id": "15m:1798523100000",
+        "origin": "2026-12-29T05:45:00+00:00",
+        "publishedAt": "2026-12-29T06:07:21.999000+00:00",
+        "forecastCommit": "385fde51b015d2ac936611e8a6262995a866534e",
+        "horizonBars": 4,
+        "anchor": 3620.2,
+        "q10": 3609.32,
+        "q50": 3620.42,
+        "q90": 3631.39,
+        "status": "EXCLUDED",
+        "reason": "late-publication"
+      }
+    ],
+    "1h": [
+      {
+        "id": "1h:1798516800000",
+        "origin": "2026-12-29T04:00:00+00:00",
+        "publishedAt": "2026-12-29T06:07:21.999000+00:00",
+        "forecastCommit": "385fde51b015d2ac936611e8a6262995a866534e",
+        "horizonBars": 6,
+        "anchor": 3627.0,
+        "q10": 3598.58,
+        "q50": 3625.65,
+        "q90": 3652.78,
+        "status": "EXCLUDED",
+        "reason": "anchor-revised"
+      }
+    ],
+    "4h": [
+      {
+        "id": "4h:1798516800000",
+        "origin": "2026-12-29T04:00:00+00:00",
+        "publishedAt": "2026-12-29T06:07:21.999000+00:00",
+        "forecastCommit": "385fde51b015d2ac936611e8a6262995a866534e",
+        "horizonBars": 6,
+        "anchor": 3627.0,
+        "q10": 3543.21,
+        "q50": 3622.65,
+        "q90": 3708.24,
+        "status": "EXCLUDED",
+        "reason": "anchor-revised"
+      }
+    ]
+  },
+  "unavailableIntervals": []
+}
