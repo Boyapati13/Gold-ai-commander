@@ -24,6 +24,7 @@ export interface JournalTrade {
   exitPrice?: number;
   positionSize: number;
   sizeUnit: 'lots' | 'contracts';
+  contractSizeOz?: number;
   instrument?: 'XAUUSD' | 'MGC' | 'GC';
   fees: number;
   riskAmount: number;
@@ -417,6 +418,8 @@ export interface TimesFmAuditResponse {
   executionEligible: false;
 }
 
+export type BacktestMetrics = Pick<BacktestStrategyResult, 'totalTrades' | 'winRatePct' | 'expectancyR' | 'profitFactor' | 'netReturnPct' | 'maxDrawdownPct' | 'totalR'>;
+
 export interface BacktestStrategyResult {
   strategyId: string;
   strategyName: string;
@@ -424,14 +427,14 @@ export interface BacktestStrategyResult {
   totalTrades: number;
   wins: number;
   losses: number;
-  winRatePct: number;
+  winRatePct: number | null;
   avgWinR: number;
   avgLossR: number;
-  expectancyR: number;
+  expectancyR: number | null;
   totalR: number;
-  profitFactor: number;
-  isProfitFactor: number;
-  oosProfitFactor: number;
+  profitFactor: number | null;
+  isProfitFactor: number | null;
+  oosProfitFactor: number | null;
   netReturnPct: number;
   maxDrawdownPct: number;
   maxConsecLosses: number;
@@ -466,7 +469,11 @@ export interface BacktestResponse {
     allowShorts: boolean;
   };
   buyAndHoldPct: number;
-  topStrategyId: string;
+  topStrategyId: string | null;
+  selectionMethod: 'development-only-v2';
+  validationStatus: 'NO_DEVELOPMENT_CANDIDATE' | 'INSUFFICIENT_HOLDOUT_TRADES' | 'HOLDOUT_OR_STRESS_FAILED' | 'FURTHER_FORWARD_REVIEW_REQUIRED';
+  executionAllowed: false;
+  holdout: { strategyId: string; base: BacktestMetrics; stress: BacktestMetrics; stressFeePct: number } | null;
   results: BacktestStrategyResult[];
 }
 
@@ -711,7 +718,9 @@ export interface NewsStrategyTrade {
 }
 export interface NewsStrategyReport {
   policy: {version:string; feePct:number; stressFeePct:number};
-  executionEligible:false; marketSource:'COMEX_PUBLIC'; updatedAt:string; allSourcesAvailable:boolean;
+  executionEligible:false; marketSource:'COMEX_PUBLIC'|'USER_PROVIDED_HISTORY'; updatedAt:string; allSourcesAvailable:boolean;
+  provenance?:string;
+  surpriseComparison?:Record<'development'|'holdout',{matched:number;eligible:number;baseline:NewsStrategyMetrics;aligned:NewsStrategyMetrics;stressBaseline:NewsStrategyMetrics;stressAligned:NewsStrategyMetrics}>;
   candles:number; scheduledEvents:number; eligibleEvents:number; developmentEvents:number; holdoutEvents:number;
   exclusionCounts:Record<string,number>; skipCounts:Record<string,number>; validationStatus:string;
   summary:Record<'confirmation'|'momentum', Record<'full'|'development'|'holdout'|'stressHoldout',NewsStrategyMetrics>>;

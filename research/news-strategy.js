@@ -89,3 +89,35 @@ export async function computeNewsStrategyStudy(){
   pending=(async()=>{const [cal,history]=await Promise.all([fetchRecentEconomicReleases(60),fetchHistoricalFuturesCandles('5m',15000)]);cache=buildNewsStrategyStudy({events:cal.events,candles:history.candles,calendarSources:cal.sources});return cache;})();
   try{return await pending;}finally{pending=null;}
 }
+
+// Private, user-supplied archived data. No network, upload or calendar-coverage claim.
+export function studyPrivateNewsHistory(input,now=Date.now()){
+  const {candles,events,provenance}=input??{};
+  if(typeof provenance!=='string'||!provenance.trim()||provenance.length>500||!Array.isArray(candles)||!Array.isArray(events)||candles.length>500000||events.length>10000||!candles.length||!events.length)throw new Error('Provide provenance, 1–500,000 candles and 1–10,000 calendar events.');
+  if(candles.some(b=>!goodBar(b)||b.closeTime>=now))throw new Error('Each candle must be valid, completed 5m OHLC with UTC epoch milliseconds.');
+  const ids=new Set();
+  for(const e of events){
+    if(!e||typeof e.id!=='string'||!e.id||ids.has(e.id)||typeof e.title!=='string'||!e.title||typeof e.source!=='string'||!e.source||!Number.isFinite(Date.parse(e.time))||!e.time.endsWith('Z')||Date.parse(e.time)>now)throw new Error('Events require unique IDs, titles, sources and historical UTC ISO timestamps.');
+    ids.add(e.id);
+  }
+  const report=buildNewsStrategyStudy({candles,events,now,calendarSources:[]});
+  const eligible=report.rows.filter(r=>!r.excluded),split=Math.floor(eligible.length*0.6),archiveById=new Map(events.map(e=>[e.id,e]));
+  // Predeclared directional hypothesis for comparable headline macro releases only.
+  // Higher-than-expected print = bearish gold hypothesis, NOT a deterministic reaction.
+  const allowedMetrics={'NFP / jobs':'nonfarm-payrolls-change','CPI inflation':'headline-cpi-mom','PPI inflation':'headline-ppi-mom','PCE inflation':'headline-pce-mom','US GDP':'real-gdp-qoq-annualized'};
+  const matched=(rows)=>{
+    const common=[],overlay=[];
+    for(const row of rows){
+      const event=archiveById.get(row.id),s=event.surprise,t=Date.parse(row.time);
+      if(!s||!Object.hasOwn(allowedMetrics,row.category)||s.metric!==allowedMetrics[row.category]||!finite(s.actual)||!finite(s.consensus)||typeof s.source!=='string'||!s.source.trim()||typeof s.consensusKnownAt!=='string'||typeof s.actualKnownAt!=='string'||!s.consensusKnownAt.endsWith('Z')||!s.actualKnownAt.endsWith('Z'))continue;
+      const ck=Date.parse(s.consensusKnownAt),ak=Date.parse(s.actualKnownAt);
+      if(!finite(ck)||!finite(ak)||ck>=t||ak<t||ak>t+2*STEP)continue;
+      common.push(row);
+      const sign=Math.sign(s.actual-s.consensus);
+      const agrees=sign!==0&&row.baseCase.momentum.direction===(sign>0?'SHORT':'LONG');
+      overlay.push(agrees?row:{...row,baseCase:{...row.baseCase,momentum:skipped('surprise-not-aligned')},stressCase:{...row.stressCase,momentum:skipped('surprise-not-aligned')}});
+    }
+    return {matched:common.length,eligible:rows.length,baseline:metrics(common,'momentum','baseCase'),aligned:metrics(overlay,'momentum','baseCase'),stressBaseline:metrics(common,'momentum','stressCase'),stressAligned:metrics(overlay,'momentum','stressCase')};
+  };
+  return {...report,marketSource:'USER_PROVIDED_HISTORY',provenance,validationStatus:'USER_DATA_REVIEW_REQUIRED',surpriseComparison:{development:matched(eligible.slice(0,split)),holdout:matched(eligible.slice(split))},executionEligible:false};
+}

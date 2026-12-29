@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Download, Plus, Trash2 } from 'lucide-react';
+import {estimateSpotRisk, recordJournalExit} from '../research/spot-risk.js';
 import NinjaTraderFuturesPanel from './NinjaTraderFuturesPanel';
 import {
   AssetSymbol,
@@ -62,10 +63,22 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
   const [equity, setEquity] = useState<number>(settings?.accountBalanceUsd ?? 25000);
   const [riskPct, setRiskPct] = useState<number>(settings?.riskPerTradePct ?? 1.0);
   const [direction, setDirection] = useState<TradeDirection>('LONG');
-  const [entry, setEntry] = useState<number>(3617);
-  const [stopLoss, setStopLoss] = useState<number>(3597);
-  const [takeProfit, setTakeProfit] = useState<number>(3667);
-  const [leverage, setLeverage] = useState<number>(100);
+  const [entry, setEntry] = useState<number>(0);
+  const [stopLoss, setStopLoss] = useState<number>(0);
+  const [takeProfit, setTakeProfit] = useState<number>(0);
+  const [leverage, setLeverage] = useState<number>(0);
+  const [contractSizeOz,setContractSizeOz]=useState('100');
+  const [lotStep,setLotStep]=useState('0.01');
+  const [spread,setSpread]=useState('');
+  const [slippage,setSlippage]=useState('');
+  const [commission,setCommission]=useState('');
+  const [freeMargin,setFreeMargin]=useState('');
+  const [dailyRemaining,setDailyRemaining]=useState('');
+  const [totalRemaining,setTotalRemaining]=useState('');
+  const [confirmed,setConfirmed]=useState(false);
+  const [closing,setClosing]=useState<JournalTrade|null>(null);
+  const [exitPrice,setExitPrice]=useState('');
+  const [exitFees,setExitFees]=useState('');
   const [strategy, setStrategy] = useState<string>(GOLD_STRATEGIES[0]);
   const [session, setSession] = useState<string>('London / NY Overlap');
   const [notes, setNotes] = useState<string>('');
@@ -98,55 +111,23 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
         setStopLoss(prefill.stopLoss);
         setTakeProfit(prefill.takeProfit);
       } else {
-        setEntry(3617);
-        setStopLoss(3597);
-        setTakeProfit(3667);
+        setEntry(0);
+        setStopLoss(0);
+        setTakeProfit(0);
       }
-      setLeverage(100);
+      setConfirmed(false);
       onConsumePrefill();
     }
   }, [prefill, onConsumePrefill]);
 
-  const calc = useMemo(() => {
-    const riskDollars = Math.max(0, (equity * riskPct) / 100);
-    const stopDistance = Math.abs(entry - stopLoss);
-    const targetDistance = Math.abs(takeProfit - entry);
-    const validDirection =
-      direction === 'LONG' ? stopLoss < entry && takeProfit > entry : stopLoss > entry && takeProfit < entry;
-
-    if (entry <= 0 || stopDistance <= 0) {
-      return null;
-    }
-
-    // Gold: 1 standard lot = 100 oz -> $1 move = $100 per lot
-    // Round down to a typical 0.01-lot step, never round risk upward.
-    const lots = Math.floor(riskDollars / stopDistance + 1e-8) / 100;
-    const oz = lots * 100;
-    const plannedRisk = oz * stopDistance;
-    const notional = oz * entry;
-    const marginRequired = leverage > 0 ? notional / leverage : notional;
-    const grossReward = oz * targetDistance;
-    const rr = stopDistance > 0 ? targetDistance / stopDistance : 0;
-    const stopPips = stopDistance / 0.1; // $0.10 standard XAU pip
-
-    return {
-      validDirection,
-      riskDollars: plannedRisk,
-      stopDistance,
-      stopPct: (stopDistance / entry) * 100,
-      stopPips,
-      size: lots,
-      sizeLabel: `${lots.toFixed(2)} lots (${oz.toFixed(1)} oz)`,
-      unit: 'lots' as const,
-      notional,
-      marginRequired,
-      estFees: 0,
-      grossReward,
-      netReward: grossReward,
-      rr,
-    };
-  }, [equity, riskPct, direction, entry, stopLoss, takeProfit, leverage]);
-
+  const parse=(v:string)=>v.trim()===''?NaN:Number(v);
+  const calc=useMemo(()=>estimateSpotRisk({equity,riskPct,direction,entry,stopLoss,takeProfit,leverage,
+    contractSizeOz:parse(contractSizeOz),lotStep:parse(lotStep),spread:parse(spread),slippage:parse(slippage),
+    commission:parse(commission),freeMargin:parse(freeMargin),dailyRemaining:parse(dailyRemaining),totalRemaining:parse(totalRemaining),
+    reserve:settings?.totalReserveUsd??0,propFirmMode:settings?.propFirmMode??true
+  }),[equity,riskPct,direction,entry,stopLoss,takeProfit,leverage,contractSizeOz,lotStep,spread,slippage,commission,freeMargin,dailyRemaining,totalRemaining,settings?.totalReserveUsd,settings?.propFirmMode]);
+  const exitPreview=closing?recordJournalExit(closing,parse(exitPrice),parse(exitFees)):null;
+  useEffect(()=>setConfirmed(false),[calc,entry,stopLoss,takeProfit,direction]);
   const expectancy = useMemo(() => {
     const w = simWinRate / 100;
     const l = 1 - w;
@@ -160,7 +141,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
   const checkedCount = activeChecklist.filter((item) => checked[item]).length;
 
   const handleSaveToJournal = () => {
-    if (!calc || !calc.validDirection || calc.size <= 0) return;
+    if (!calc || calc.size <= 0 || !confirmed) return;
     const trade: JournalTrade = {
       id: `tr-${Date.now()}`,
       date: new Date().toISOString().slice(0, 10),
@@ -170,7 +151,8 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
       entryPrice: entry,
       stopLoss,
       takeProfit,
-      positionSize: Number(calc.size.toFixed(2)),
+      positionSize: Number(calc.size.toFixed(8)),
+      contractSizeOz: Number(contractSizeOz),
       sizeUnit: 'lots',
       fees: Number(calc.estFees.toFixed(2)),
       riskAmount: Number(calc.riskDollars.toFixed(2)),
@@ -180,31 +162,17 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
     };
     onAddTrade(trade);
     setNotes('');
+    setConfirmed(false);
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 2500);
   };
 
-  const handleCloseTrade = (trade: JournalTrade, outcome: 'WIN' | 'LOSS' | 'BREAKEVEN') => {
-    const exitPrice =
-      outcome === 'WIN' ? trade.takeProfit : outcome === 'LOSS' ? trade.stopLoss : trade.entryPrice;
-    const diff =
-      trade.direction === 'LONG' ? exitPrice - trade.entryPrice : trade.entryPrice - exitPrice;
-    const multiplier =
-      trade.sizeUnit === 'contracts'
-        ? trade.instrument === 'GC'
-          ? 100
-          : 10
-        : 100;
-    const grossPnl = diff * trade.positionSize * multiplier;
-    const netPnl = grossPnl - (trade.fees || 0);
-    const rMult = trade.riskAmount > 0 ? netPnl / trade.riskAmount : 0;
-    onUpdateTrade(trade.id, {
-      status: outcome,
-      exitPrice,
-      pnl: Number(netPnl.toFixed(2)),
-      rMultiple: Number(rMult.toFixed(2)),
-    });
-  };
+  function openExit(trade:JournalTrade){setClosing(trade);setExitPrice('');setExitFees('');}
+  function saveExit(){
+    if(!closing||!exitPreview)return;
+    onUpdateTrade(closing.id,exitPreview);
+    setClosing(null);
+  }
 
   const filteredTrades = useMemo(() => {
     return trades.filter((t) => {
@@ -233,7 +201,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
   }, [trades]);
 
   const exportCsv = () => {
-    const headers = ['Date', 'Asset', 'Direction', 'Strategy', 'Entry', 'SL', 'TP', 'Exit', 'Size', 'Unit', 'RiskUSD', 'Fees', 'PnL', 'RMultiple', 'Status', 'Session', 'Notes'];
+    const headers = ['Date', 'Asset', 'Direction', 'Strategy', 'Entry', 'SL', 'TP', 'Exit', 'Size', 'Unit', 'OzPerLot', 'RiskUSD', 'Fees', 'PnL', 'RMultiple', 'Status', 'Session', 'Notes'];
     const rows = trades.map((t) =>
       [
         t.date,
@@ -246,6 +214,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
         t.exitPrice ?? '',
         t.positionSize,
         t.sizeUnit,
+        t.contractSizeOz ?? (t.sizeUnit==='lots'?100:''),
         t.riskAmount,
         t.fees,
         t.pnl ?? '',
@@ -271,7 +240,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
           Risk Calculator &amp; Trade Journal
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Exact lot sizing for Gold (XAU/USD), expectancy math, pre-trade checklist, and persistent trade logging.
+          Cost-aware manual XAU/USD risk estimates, prop-firm headroom and actual-fill journaling. No broker connection or guaranteed stop execution. Older journal entries may contain assumed exits; verify against your broker history.
         </p>
       </div>
 
@@ -303,7 +272,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
                 type="number"
                 step="0.1"
                 min="0.1"
-                max="10"
+                max="5"
                 value={riskPct}
                 onChange={(e) => setRiskPct(Number(e.target.value))}
                 className="w-full rounded-lg border border-white/[0.08] bg-[#0b0e12] px-3.5 py-2.5 font-mono text-sm text-slate-100 focus:border-gold-500/50 focus:outline-none"
@@ -373,6 +342,18 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
               />
             </label>
 
+            <div className="sm:col-span-2 rounded-lg border border-white/10 bg-[#0b0e12] p-3 space-y-3">
+              <h3 className="text-sm font-semibold">Broker costs &amp; remaining limits</h3>
+              <p className="text-xs text-slate-400">Enter your broker's contract size, lot increment, current free margin and estimated round-trip costs. Spread and slippage are dollars per ounce; commission includes both sides per lot. Use 0 only if confirmed. Prop-firm mode requires current remaining loss limits from your account, including floating losses.</p>
+              <div className="grid gap-3 sm:grid-cols-2">{([
+                ['Ounces per lot',contractSizeOz,setContractSizeOz],['Lot increment',lotStep,setLotStep],
+                ['Spread ($/oz)',spread,setSpread],['Total slippage allowance ($/oz)',slippage,setSlippage],
+                ['Round-trip commission per lot ($)',commission,setCommission],['Free margin ($)',freeMargin,setFreeMargin],
+                ...((settings?.propFirmMode??true)?[['Daily loss headroom ($)',dailyRemaining,setDailyRemaining],['Total loss headroom ($)',totalRemaining,setTotalRemaining]]:[])
+              ] as [string,string,(v:string)=>void][]).map(([label,val,set])=><label key={label} className="space-y-1 text-xs text-slate-400"><span>{label}</span><input type="number" min="0" step="any" value={val} placeholder="Required" onChange={e=>{set(e.target.value);setConfirmed(false);}} className="w-full rounded-lg border border-white/10 bg-[#11161d] px-3 py-2 text-sm text-slate-100"/></label>)}</div>
+              {(settings?.propFirmMode??true)&&<p className="text-xs text-amber-300">Additional safety reserve: {'$'}{settings?.totalReserveUsd??0}. Account limits are manually supplied, not verified by the app.</p>}
+            </div>
+
             <label className="space-y-1.5 text-xs text-slate-400">
               <span>Strategy</span>
               <select
@@ -423,7 +404,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
                 Position Output
               </h2>
               <p className="text-xs text-slate-400">
-                1.00 lot = 100 oz ($100 per $1.00 move)
+                Estimate using your entered contract, costs and margin. Stops can slip beyond the allowance.
               </p>
             </div>
 
@@ -436,13 +417,13 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
             {calc ? (
               <dl className="divide-y divide-white/[0.06]">
                 <div className="flex items-baseline justify-between py-3">
-                  <dt className="text-sm text-slate-400">Recommended Size</dt>
+                  <dt className="text-sm text-slate-400">Estimated maximum size</dt>
                   <dd className="font-mono text-lg font-semibold text-gold-400 tabular-nums">
                     {calc.sizeLabel}
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between py-3">
-                  <dt className="text-sm text-slate-400">Dollar Risk ({riskPct}%)</dt>
+                  <dt className="text-sm text-slate-400">Estimated loss at stop</dt>
                   <dd className="font-mono text-sm font-medium text-red-400 tabular-nums">
                     -${calc.riskDollars.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                   </dd>
@@ -450,13 +431,13 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
                 <div className="flex items-baseline justify-between py-3">
                   <dt className="text-sm text-slate-400">Stop Distance</dt>
                   <dd className="font-mono text-sm text-slate-200 tabular-nums">
-                    ${calc.stopDistance.toLocaleString(undefined, { maximumFractionDigits: 2 })} ({calc.stopPct.toFixed(2)}% · {calc.stopPips.toFixed(0)} pips)
+                    ${calc.stopDistance.toLocaleString(undefined, { maximumFractionDigits: 2 })} ({calc.stopPct.toFixed(2)}%)
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between py-3">
                   <dt className="text-sm text-slate-400">Net Reward / R:R</dt>
                   <dd className="font-mono text-sm font-medium text-emerald-400 tabular-nums">
-                    +${calc.netReward.toLocaleString(undefined, { maximumFractionDigits: 2 })} · 1:{calc.rr.toFixed(2)}
+                    ${calc.netReward.toLocaleString(undefined, { maximumFractionDigits: 2 })} · 1:{calc.rr.toFixed(2)}
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between py-3">
@@ -466,21 +447,23 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
                     {calc.marginRequired.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </dd>
                 </div>
+                <div className="flex items-baseline justify-between py-3"><dt className="text-sm text-slate-400">Risk cap / estimated costs</dt><dd className="font-mono text-sm">{'$'}{calc.riskBudget.toFixed(2)} / {'$'}{calc.estFees.toFixed(2)}</dd></div>
               </dl>
             ) : (
               <p className="py-8 text-center text-sm text-slate-500">
-                Enter valid entry and stop-loss prices to calculate size.
+                Enter valid prices, leverage, costs, margin and applicable loss limits to calculate size.
               </p>
             )}
           </div>
 
+          <label className="mt-4 flex gap-2 text-xs text-slate-400"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I confirm the manual trade was actually entered at this price and calculated size.</label>
           <button
             onClick={handleSaveToJournal}
-            disabled={!calc || !calc.validDirection || calc.size <= 0}
+            disabled={!calc || calc.size <= 0 || !confirmed}
             className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />
-            {savedNotice ? 'Saved to Trade Journal' : 'Log Setup to Journal'}
+            {savedNotice ? 'Saved to Trade Journal' : 'Record manual entry'}
           </button>
         </section>
       </div>
@@ -660,7 +643,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
             <div className="px-6 py-14 text-center">
               <p className="text-sm font-medium text-slate-300">No trades logged yet.</p>
               <p className="mt-1 text-xs text-slate-500">
-                Use the Position Sizing Calculator above and click “Log Setup to Journal” to start tracking performance.
+                Use the Position Sizing Calculator above and click “Record manual entry” to start tracking performance.
               </p>
             </div>
           ) : (
@@ -718,26 +701,7 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         {t.status === 'OPEN' && (
-                          <>
-                            <button
-                              onClick={() => handleCloseTrade(t, 'WIN')}
-                              className="rounded border border-emerald-500/30 px-2 py-1 text-[11px] font-medium text-emerald-400 hover:bg-emerald-500/10"
-                            >
-                              Win
-                            </button>
-                            <button
-                              onClick={() => handleCloseTrade(t, 'LOSS')}
-                              className="rounded border border-red-500/30 px-2 py-1 text-[11px] font-medium text-red-400 hover:bg-red-500/10"
-                            >
-                              Loss
-                            </button>
-                            <button
-                              onClick={() => handleCloseTrade(t, 'BREAKEVEN')}
-                              className="rounded border border-white/[0.12] px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-white/[0.06]"
-                            >
-                              BE
-                            </button>
-                          </>
+                          <button onClick={()=>openExit(t)} className="rounded border border-gold-500/30 px-2 py-1 text-xs text-gold-300">Record exit</button>
                         )}
                         <button
                           onClick={() => onDeleteTrade(t.id)}
@@ -755,6 +719,15 @@ const RiskJournalView: React.FC<RiskJournalViewProps> = ({
           )}
         </div>
       </section>
+      {closing&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Record actual exit">
+        <div className="w-full max-w-sm rounded-xl border border-white/15 bg-[#11161d] p-5 space-y-4">
+          <h2 className="text-lg font-semibold">Record actual exit</h2><p className="text-xs text-slate-400">Use the actual filled exit price and total commission, financing and other cash fees. Spread/slippage already included in actual fill prices must not be added again.</p>
+          <label className="block text-xs text-slate-400">Actual exit price<input type="number" min="0" step="any" value={exitPrice} onChange={e=>setExitPrice(e.target.value)} className="mt-1 w-full rounded border border-white/10 bg-[#0b0e12] p-2 text-slate-100"/></label>
+          <label className="block text-xs text-slate-400">Actual total fees ($)<input type="number" min="0" step="any" value={exitFees} onChange={e=>setExitFees(e.target.value)} className="mt-1 w-full rounded border border-white/10 bg-[#0b0e12] p-2 text-slate-100"/></label>
+          {exitPreview&&<p className="font-mono text-sm">Net P&amp;L: {'$'}{exitPreview.pnl.toFixed(2)} · {exitPreview.rMultiple}R · {exitPreview.status}</p>}
+          <div className="flex justify-end gap-3"><button onClick={()=>setClosing(null)} className="text-sm text-slate-400">Cancel</button><button disabled={!exitPreview} onClick={saveExit} className="primary-btn disabled:opacity-40">Save exit</button></div>
+        </div>
+      </div>}
     </div>
   );
 };

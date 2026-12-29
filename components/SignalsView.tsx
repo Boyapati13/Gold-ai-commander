@@ -373,7 +373,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           <NotificationPreview center={notifications}/>
           <section className="readiness-card rounded-2xl p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3"><h2 className="font-display text-sm font-bold">Trade readiness</h2><span className="feed-pill">{liveSignal?.interval??selectedInterval}</span></div>
-            <div className="mt-3 flex items-center gap-3"><span className="notice-icon notice-amber"><ShieldAlert className="h-5 w-5"/></span><div><h3 className="font-display text-lg font-bold text-amber-200">{formulaResult?.actionable?formulaResult.decision:'Waiting for confirmation'}</h3><p className="mt-0.5 text-xs text-slate-400">Live verified trade feed required</p></div></div>
+            <div className="mt-3 flex items-center gap-3"><span className="notice-icon notice-amber"><ShieldAlert className="h-5 w-5"/></span><div><h3 className="font-display text-lg font-bold text-amber-200">Research only · trade alerts blocked</h3><p className="mt-0.5 text-xs text-slate-400">Requires verified executable quotes, validated strategy and confirmed account rules</p></div></div>
             <div className="mt-4 grid grid-cols-2 gap-3">
               <div className="macro-tile"><div className="text-[11px] text-slate-400">Technical bias</div><div className={`mt-1 font-semibold ${activeTone.text}`}>{liveSignal?visibleBias:'—'}</div></div>
               <div className="macro-tile"><div className="text-[11px] text-slate-400">Formula score</div><div className="mt-1 font-mono font-bold">{formulaResult?`${formulaResult.dispatchScore}/100`:'—'}</div></div>

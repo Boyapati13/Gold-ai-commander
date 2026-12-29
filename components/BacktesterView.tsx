@@ -62,7 +62,7 @@ const EquityChart: React.FC<{ result: BacktestStrategyResult }> = ({ result }) =
     <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-4">
       <div className="mb-2 flex items-center justify-between gap-2 text-xs">
         <span className="font-medium text-slate-300">
-          Equity Curve ($10,000 start · {result.strategyName})
+          Development Equity Curve ($10,000 start · {result.strategyName})
         </span>
         <span className={`font-mono font-semibold tabular-nums ${isUp ? 'text-emerald-400' : 'text-red-400'}`}>
           ${endEq.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({result.netReturnPct >= 0 ? '+' : ''}
@@ -134,7 +134,8 @@ const BacktesterView: React.FC = () => {
 
   const selectedStrategy =
     data?.results.find((r) => r.strategyId === selectedStrategyId) || data?.results[0] || null;
-  const winner = data?.results[0] || null;
+  const winner = data?.results.find(r=>r.strategyId===data.topStrategyId) || null;
+  const metric = (n:number|null, suffix='') => n==null ? '—' : n.toFixed(2)+suffix;
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-4 p-3 sm:space-y-6 sm:p-6 lg:p-8">
@@ -144,7 +145,7 @@ const BacktesterView: React.FC = () => {
             Historical Strategy Backtester
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Historical strategy research on closed COMEX gold futures bars. Next-bar entries, gap-aware stops and cost deduction.
+            Historical strategy research on closed COMEX gold futures bars. Next-bar entries and signal exits, gap-aware stops, cost-adjusted risk sizing.
           </p>
         </div>
 
@@ -271,17 +272,25 @@ const BacktesterView: React.FC = () => {
 
       {!data && !isLoading && !error && <p className="rounded-xl border border-white/10 bg-[#11161d] p-4 text-sm text-slate-400">Choose your timeframe and settings, then select Run Backtest.</p>}
 
-      {data && winner && (
+      {data && (
         <>
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-slate-300 space-y-1">
             <div className="font-semibold text-gold-400">{data.dataSource}</div>
             <div>{data.historyNote}</div>
-            {data.historyQuality && <div>Feed: {data.historyQuality.availableBars.toLocaleString()} completed bars available · {data.historyQuality.emptyBars} empty and {data.historyQuality.invalidBars} malformed rows excluded · {data.historyQuality.partial4hBuckets} session-short/incomplete 4H buckets in fetched history.</div>}
+            {data.historyQuality && <div>Feed: {(data.historyQuality.availableBars??data.totalBarsFetched).toLocaleString()} completed bars available · {data.historyQuality.emptyBars} empty and {data.historyQuality.invalidBars} malformed rows excluded · {data.historyQuality.partial4hBuckets} session-short/incomplete 4H buckets in fetched history.</div>}
           </div>
+          <section className="rounded-xl border border-amber-500/25 bg-[#11161d] p-4 space-y-3">
+            <h2 className="text-sm font-bold text-gold-300">Validation · research only</h2>
+            <p className="text-xs text-slate-300">Strategies are ranked on the first 60% of bars after 205 warm-up bars. Only a candidate with at least 20 trades, positive expectancy and profit factor above 1 is evaluated on the last 40%. Repeated testing is not independent forward validation. Intraday UTC-session systems are excluded on 4H and daily bars.</p>
+            <p className="text-sm font-semibold text-amber-300">{!winner?'No development candidate qualified':data.validationStatus==='INSUFFICIENT_HOLDOUT_TRADES'?'Fewer than 30 holdout trades — not validated':data.validationStatus==='HOLDOUT_OR_STRESS_FAILED'?'Holdout or cost stress failed':'Further forward review required'}</p>
+            {data.holdout && <div className="grid gap-3 sm:grid-cols-2">{([['Holdout',data.holdout.base],['Holdout · 2× costs',data.holdout.stress]] as const).map(([label,m])=><div key={label} className="rounded-lg border border-white/10 p-3"><h3 className="text-xs font-semibold">{label}</h3><p className="mt-1 font-mono text-lg">{metric(m.totalR,'R')}</p><p className="text-xs text-slate-400">{m.totalTrades} trades · PF {metric(m.profitFactor)} · expectancy {metric(m.expectancyR,'R')} · closed DD {metric(m.maxDrawdownPct,'%')}</p></div>)}</div>}
+            <p className="text-xs text-slate-500">No live execution or trade alerts. — means undefined or intentionally untested.</p>
+          </section>
           {/* Summary KPI Row */}
+          {winner && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-white/[0.08] bg-[#11161d] p-5">
-              <div className="text-xs text-slate-400">Top Ranked Strategy</div>
+              <div className="text-xs text-slate-400">Development candidate</div>
               <div className="mt-1.5 font-display text-sm font-bold text-gold-400 truncate">
                 {winner.strategyName}
               </div>
@@ -292,18 +301,17 @@ const BacktesterView: React.FC = () => {
             </div>
 
             <div className="rounded-xl border border-white/[0.08] bg-[#11161d] p-5">
-              <div className="text-xs text-slate-400">Best Expectancy / Profit Factor</div>
+              <div className="text-xs text-slate-400">Development Expectancy / Profit Factor</div>
               <div className="mt-1.5 font-mono text-xl font-semibold text-slate-50 tabular-nums">
-                {winner.expectancyR >= 0 ? '+' : ''}
-                {winner.expectancyR}R · PF {winner.profitFactor}
+                {metric(winner.expectancyR,'R')} · PF {metric(winner.profitFactor)}
               </div>
               <div className="mt-1 font-mono text-xs text-slate-400 tabular-nums">
-                {winner.totalTrades} trades · {winner.winRatePct}% win rate
+                {winner.totalTrades} trades · {metric(winner.winRatePct,'%')} win rate
               </div>
             </div>
 
             <div className="rounded-xl border border-white/[0.08] bg-[#11161d] p-5">
-              <div className="text-xs text-slate-400">Winner Return vs Buy &amp; Hold</div>
+              <div className="text-xs text-slate-400">Development Return vs Buy &amp; Hold</div>
               <div className={`mt-1.5 flex items-center gap-2 font-mono text-xl font-semibold tabular-nums ${winner.netReturnPct >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                 {winner.netReturnPct >= 0 ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />}
                 {winner.netReturnPct >= 0 ? '+' : ''}
@@ -326,11 +334,12 @@ const BacktesterView: React.FC = () => {
             </div>
           </div>
 
+          )}
           {/* Ranked Comparison Table */}
           <section className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#11161d]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3.5">
               <h2 className="font-display text-sm font-semibold text-slate-100">
-                Head-to-Head Strategy Comparison ({data.symbolLabel} · {data.interval.toUpperCase()})
+                Development Strategy Comparison ({data.symbolLabel} · {data.interval.toUpperCase()})
               </h2>
               <span className="text-xs text-slate-500">
                 Click any row to inspect its equity curve and trade log
@@ -344,8 +353,8 @@ const BacktesterView: React.FC = () => {
                   <th className="px-3 py-3 text-right font-medium">Trades</th>
                   <th className="px-3 py-3 text-right font-medium">Win %</th>
                   <th className="px-3 py-3 text-right font-medium">PF</th>
-                  <th className="px-3 py-3 text-right font-medium">IS PF</th>
-                  <th className="px-3 py-3 text-right font-medium">OOS PF</th>
+                  <th className="px-3 py-3 text-right font-medium">Dev PF</th>
+                  <th className="px-3 py-3 text-right font-medium">Holdout PF</th>
                   <th className="px-3 py-3 text-right font-medium">Exp.</th>
                   <th className="px-3 py-3 text-right font-medium">Return</th>
                   <th className="px-3 py-3 text-right font-medium">DD</th>
@@ -371,20 +380,19 @@ const BacktesterView: React.FC = () => {
                         {r.totalTrades}
                       </td>
                       <td className="px-3 py-3.5 text-right font-mono text-slate-200 tabular-nums">
-                        {r.winRatePct}%
+                        {metric(r.winRatePct,'%')}
                       </td>
-                      <td className={`px-3 py-3.5 text-right font-mono font-semibold tabular-nums ${r.profitFactor >= 1.5 ? 'text-emerald-400' : r.profitFactor >= 1 ? 'text-slate-200' : 'text-red-400'}`}>
-                        {r.profitFactor}
+                      <td className={`px-3 py-3.5 text-right font-mono font-semibold tabular-nums ${(r.profitFactor ?? 0) >= 1.5 ? 'text-emerald-400' : (r.profitFactor ?? 0) >= 1 ? 'text-slate-200' : 'text-red-400'}`}>
+                        {metric(r.profitFactor)}
                       </td>
-                      <td className={`px-3 py-3.5 text-right font-mono tabular-nums ${r.isProfitFactor >= 1.2 ? 'text-emerald-400' : r.isProfitFactor >= 1 ? 'text-slate-300' : 'text-red-400'}`}>
-                        {r.isProfitFactor}
+                      <td className={`px-3 py-3.5 text-right font-mono tabular-nums ${(r.isProfitFactor ?? 0) >= 1.2 ? 'text-emerald-400' : (r.isProfitFactor ?? 0) >= 1 ? 'text-slate-300' : 'text-red-400'}`}>
+                        {metric(r.isProfitFactor)}
                       </td>
-                      <td className={`px-3 py-3.5 text-right font-mono font-semibold tabular-nums ${r.oosProfitFactor >= 1.2 ? 'text-emerald-300' : r.oosProfitFactor >= 1 ? 'text-slate-200' : 'text-red-400'}`}>
-                        {r.oosProfitFactor}
+                      <td className={`px-3 py-3.5 text-right font-mono font-semibold tabular-nums ${(r.oosProfitFactor ?? 0) >= 1.2 ? 'text-emerald-300' : (r.oosProfitFactor ?? 0) >= 1 ? 'text-slate-200' : 'text-red-400'}`}>
+                        {metric(r.oosProfitFactor)}
                       </td>
-                      <td className={`px-3 py-3.5 text-right font-mono font-semibold tabular-nums ${r.expectancyR > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                        {r.expectancyR >= 0 ? '+' : ''}
-                        {r.expectancyR}R
+                      <td className={`px-3 py-3.5 text-right font-mono font-semibold tabular-nums ${(r.expectancyR ?? 0) > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        {metric(r.expectancyR,'R')}
                       </td>
                       <td className={`px-3 py-3.5 text-right font-mono font-semibold tabular-nums ${r.netReturnPct >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                         {r.netReturnPct >= 0 ? '+' : ''}

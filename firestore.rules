@@ -86,7 +86,7 @@ service cloud.firestore {
       data.keys().hasOnly([
         'uid', 'id', 'date', 'asset', 'direction', 'strategy',
         'entryPrice', 'stopLoss', 'takeProfit', 'exitPrice', 'positionSize',
-        'sizeUnit', 'instrument', 'fees', 'riskAmount', 'pnl', 'rMultiple', 'status',
+        'sizeUnit', 'instrument', 'contractSizeOz', 'fees', 'riskAmount', 'pnl', 'rMultiple', 'status',
         'session', 'notes', 'createdAt', 'updatedAt'
       ]) &&
       data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
@@ -101,6 +101,7 @@ service cloud.firestore {
       (!('exitPrice' in data) || (data.exitPrice is number && data.exitPrice > 0)) &&
       data.positionSize is number && data.positionSize > 0 &&
       data.sizeUnit in ['lots', 'contracts'] &&
+      (!('contractSizeOz' in data) || (data.contractSizeOz is number && data.contractSizeOz > 0 && data.contractSizeOz <= 10000)) &&
       (!('instrument' in data) || data.instrument in ['XAUUSD', 'MGC', 'GC']) &&
       data.fees is number && data.fees >= 0 &&
       data.riskAmount is number && data.riskAmount >= 0 &&
@@ -232,3 +233,4 @@ service cloud.firestore {
     }
   }
 }
+

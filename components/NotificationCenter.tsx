@@ -63,7 +63,7 @@ export default function NotificationCenter({center,soundEnabled,newsEnabled,onSo
             <button type="button" disabled={!center.unread} onClick={()=>center.markRead()} className="secondary-btn"><CheckCircle2 className="h-4 w-4"/> Mark all read</button>
           </div>
           <label className="flex items-center justify-between gap-3 text-sm text-slate-300 rounded-lg bg-white/[.035] p-3"><span>News & calendar reminders</span><input type="checkbox" className="h-5 w-5 accent-amber-400" checked={newsEnabled} onChange={e=>onNews(e.target.checked)}/></label>
-          <p className="text-xs text-slate-400">Screen alerts work while Aurum is open; muting sound does not hide them. Confirmed trading alerts require verified live quotes.</p>
+          <p className="text-xs text-slate-400">Screen alerts work while Aurum is open; muting sound does not hide them. Background delivery while the app is closed is not guaranteed. Confirmed trading alerts remain blocked unless execution requirements are met.</p>
           <div className="flex items-center gap-2 overflow-x-auto py-1" role="group" aria-label="Notification filter">
             {(['all','unread','news','calendar','research','confirmed'] as const).map(f=><button key={f} type="button" aria-pressed={filter===f} onClick={()=>setFilter(f)} className={'notice-filter '+(filter===f?'active':'')}>{f==='all'?'All':f==='unread'?'Unread':META[f].label}</button>)}
           </div>

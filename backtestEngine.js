@@ -470,6 +470,7 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
   let maxDrawdownPct = 0;
   let position = null;
   let pendingEntry = null;
+  let pendingExit = null;
   const trades = [];
   const tradedDays = new Set();
   const equityCurve = [{ time: candles[sliceStart]?.time ?? 0, equity: initialEquity }];
@@ -479,11 +480,10 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
   const closePosition = (exitPrice, exitIdx, reason) => {
     const dirMult = position.direction === 'LONG' ? 1 : -1;
     const rawMove = (exitPrice - position.entry) * dirMult;
-    const rawR = position.riskDist > 0 ? rawMove / position.riskDist : 0;
-    const feeR = position.riskDist > 0 ? (position.entry * (feePctRoundTrip / 100)) / position.riskDist : 0;
-    const netR = rawR - feeR;
+    const cost = position.entry * (feePctRoundTrip / 100);
+    const netR = (rawMove-cost)/(position.riskDist+cost);
     const pnl = position.equityAtEntry * (riskPerTradePct / 100) * netR;
-    equity = Math.max(1, equity + pnl);
+    equity = Math.max(0, equity + pnl);
 
     if (equity > peakEquity) peakEquity = equity;
     const dd = peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0;
@@ -504,7 +504,7 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
       exitPrice: Number(exitPrice.toFixed(2)),
       stopLoss: Number(position.stop.toFixed(2)),
       takeProfit: position.tp ? Number(position.tp.toFixed(2)) : null,
-      rMultiple: Number(netR.toFixed(2)),
+      rMultiple: netR,
       pnl: Number(pnl.toFixed(2)),
       equityAfter: Number(equity.toFixed(2)),
       reason,
@@ -516,12 +516,18 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
       equity: Number(equity.toFixed(2)),
     });
     position = null;
+    pendingExit = null;
   };
 
   for (let i = sliceStart; i < sliceEnd; i++) {
     const bar = candles[i];
     const prev = candles[i - 1];
 
+    // Signal exits learned at candle close can fill only at the next open.
+    if (position && pendingExit) closePosition(bar.open,i,pendingExit);
+    if (position && ['asian_box_brk','lon_orb_1h'].includes(strategyId) && ind.utcMin[i]>=1260) closePosition(bar.open,i,'End of Day Flat');
+    if (equity<=0) break;
+    if(pendingEntry && ['asian_box_brk','lon_orb_1h'].includes(strategyId) && (ind.dayKey[i]!==ind.dayKey[i-1]||ind.utcMin[i]>=1260)) pendingEntry=null;
     if (pendingEntry && !position) {
       const entry = bar.open;
       const dir = pendingEntry.direction;
@@ -560,33 +566,33 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
         closePosition(position.tp, i, 'Take Profit');
       } else {
         if (strategyId === 'asian_box_brk' || strategyId === 'lon_orb_1h') {
-          if (ind.utcMin[i] >= 1260) closePosition(bar.close, i, 'End of Day Flat');
+          if (ind.utcMin[i] >= 1260) pendingExit = 'End of Day Flat';
         } else if (strategyId === 'kz_box_20_10' || strategyId === 'darvas_box_20' || strategyId === 'donchian_turtle') {
-          if (isLong && bar.close < ind.lowestPrev(i, 10)) closePosition(bar.close, i, '10-Bar Box Exit');
-          else if (!isLong && bar.close > ind.highestPrev(i, 10)) closePosition(bar.close, i, '10-Bar Box Exit');
+          if (isLong && bar.close < ind.lowestPrev(i, 10)) pendingExit = '10-Bar Box Exit';
+          else if (!isLong && bar.close > ind.highestPrev(i, 10)) pendingExit = '10-Bar Box Exit';
         } else if (strategyId === 'hybrid_box_trend') {
-          if (isLong && bar.close < ind.lowestPrev(i, 12)) closePosition(bar.close, i, '12-Bar Box Exit');
-          else if (!isLong && bar.close > ind.highestPrev(i, 12)) closePosition(bar.close, i, '12-Bar Box Exit');
+          if (isLong && bar.close < ind.lowestPrev(i, 12)) pendingExit = '12-Bar Box Exit';
+          else if (!isLong && bar.close > ind.highestPrev(i, 12)) pendingExit = '12-Bar Box Exit';
         } else if (strategyId === 'turtle_55_20') {
-          if (isLong && bar.close < ind.lowestPrev(i, 20)) closePosition(bar.close, i, '20-Bar Channel Exit');
-          else if (!isLong && bar.close > ind.highestPrev(i, 20)) closePosition(bar.close, i, '20-Bar Channel Exit');
+          if (isLong && bar.close < ind.lowestPrev(i, 20)) pendingExit = '20-Bar Channel Exit';
+          else if (!isLong && bar.close > ind.highestPrev(i, 20)) pendingExit = '20-Bar Channel Exit';
         } else if (strategyId === 'ema_cross_21_50') {
-          if (isLong && ind.ema21[i] < ind.ema50[i]) closePosition(bar.close, i, 'EMA21/50 Cross');
-          else if (!isLong && ind.ema21[i] > ind.ema50[i]) closePosition(bar.close, i, 'EMA21/50 Cross');
+          if (isLong && ind.ema21[i] < ind.ema50[i]) pendingExit = 'EMA21/50 Cross';
+          else if (!isLong && ind.ema21[i] > ind.ema50[i]) pendingExit = 'EMA21/50 Cross';
         } else if (strategyId === 'keltner_breakout') {
-          if (isLong && bar.close < ind.ema20[i]) closePosition(bar.close, i, 'EMA20 Centerline');
-          else if (!isLong && bar.close > ind.ema20[i]) closePosition(bar.close, i, 'EMA20 Centerline');
+          if (isLong && bar.close < ind.ema20[i]) pendingExit = 'EMA20 Centerline';
+          else if (!isLong && bar.close > ind.ema20[i]) pendingExit = 'EMA20 Centerline';
         } else if (strategyId === 'ichimoku_kumo') {
-          if (isLong && bar.close < ind.kijun[i]) closePosition(bar.close, i, 'Kijun-sen Exit');
-          else if (!isLong && bar.close > ind.kijun[i]) closePosition(bar.close, i, 'Kijun-sen Exit');
+          if (isLong && bar.close < ind.kijun[i]) pendingExit = 'Kijun-sen Exit';
+          else if (!isLong && bar.close > ind.kijun[i]) pendingExit = 'Kijun-sen Exit';
         } else if (strategyId === 'confluence') {
           const revScore = computeConfluenceScoreAt(candles, ind, i);
           if ((isLong && revScore <= -26) || (!isLong && revScore >= 26)) {
-            closePosition(bar.close, i, 'Signal Reversal');
+            pendingExit = 'Signal Reversal';
           }
         } else if (strategyId === 'bb_mean_reversion') {
-          if ((isLong && bar.high >= ind.bbMid[i]) || (!isLong && bar.low <= ind.bbMid[i])) {
-            closePosition(ind.bbMid[i], i, 'BB Midline Target');
+          if ((isLong && bar.high >= ind.bbMid[i-1]) || (!isLong && bar.low <= ind.bbMid[i-1])) {
+            closePosition(ind.bbMid[i-1], i, 'BB Midline Target');
           }
         } else if (strategyId === 'box_fade') {
           const mid = (ind.highestPrev(i, 20) + ind.lowestPrev(i, 20)) / 2;
@@ -756,15 +762,15 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
 
   const totalTrades = trades.length;
   const wins = trades.filter((t) => t.rMultiple > 0);
-  const losses = trades.filter((t) => t.rMultiple <= 0);
+  const losses = trades.filter((t) => t.rMultiple < 0);
   const grossWinR = wins.reduce((s, t) => s + t.rMultiple, 0);
   const grossLossR = Math.abs(losses.reduce((s, t) => s + t.rMultiple, 0));
   const totalR = trades.reduce((s, t) => s + t.rMultiple, 0);
-  const winRatePct = totalTrades > 0 ? (wins.length / totalTrades) * 100 : 0;
+  const winRatePct = totalTrades > 0 ? (wins.length / totalTrades) * 100 : null;
   const avgWinR = wins.length > 0 ? grossWinR / wins.length : 0;
   const avgLossR = losses.length > 0 ? grossLossR / losses.length : 0;
-  const expectancyR = totalTrades > 0 ? totalR / totalTrades : 0;
-  const profitFactor = grossLossR > 0 ? grossWinR / grossLossR : grossWinR > 0 ? 9.99 : 0;
+  const expectancyR = totalTrades > 0 ? totalR / totalTrades : null;
+  const profitFactor = grossLossR > 0 ? grossWinR / grossLossR : null;
   const netReturnPct = ((equity - initialEquity) / initialEquity) * 100;
 
   return {
@@ -797,113 +803,76 @@ export async function runBacktestComparison({
 } = {}) {
   if (market !== 'GC_FUTURES') throw new Error('Unsupported backtest market');
   if (!INTERVAL_MS[interval]) throw new Error('Unsupported backtest interval');
-  const normAsset = 'GC=F';
-  const normInterval = interval;
-  const resolvedFee =
-    typeof feePctRoundTrip === 'number' && !Number.isNaN(feePctRoundTrip)
-      ? Math.max(0, Math.min(0.5, feePctRoundTrip))
-      : 0.03;
+  const resolvedFee = feePctRoundTrip ?? 0.08;
+  if (!Number.isFinite(resolvedFee) || resolvedFee < 0 || resolvedFee > 0.5) throw new Error('Fee must be between 0 and 0.5 percent.');
+  if (!Number.isFinite(rrTarget) || rrTarget < 0.5 || rrTarget > 10) throw new Error('Invalid reward target.');
+  if (!Number.isFinite(riskPerTradePct) || riskPerTradePct <= 0 || riskPerTradePct > 5) throw new Error('Risk must be greater than zero and at most 5 percent.');
+  if (!Number.isInteger(bars) || bars < 240 || bars > 15000) throw new Error('Invalid historical bar count.');
+  const history = await fetchHistoricalFuturesCandles(interval, bars);
+  return compareBacktestHistory(history, {market, interval, riskPerTradePct, feePctRoundTrip: resolvedFee, rrTarget, allowShorts});
+}
 
-  const futuresHistory=await fetchHistoricalFuturesCandles(normInterval,bars);
-  const candles=futuresHistory.candles;
-  if (!candles || candles.length < 240) {
-    throw new Error(`Insufficient historical candles for ${normAsset} (${normInterval}).`);
-  }
+const rounded = (n, digits = 2) => Number.isFinite(n) ? Number(n.toFixed(digits)) : null;
+const eligible = r => r.totalTrades >= 20 && r.expectancyR > 0 && r.profitFactor > 1;
 
-  const ind = precomputeIndicators(candles);
-  const startIdx = Math.min(205, Math.max(55, Math.floor(candles.length * 0.1)));
-  const splitIdx = startIdx + Math.floor((candles.length - startIdx) * 0.6);
-  const opts = { riskPerTradePct, feePctRoundTrip: resolvedFee, rrTarget, allowShorts };
+/** Rank on development statistics only. Never pass holdout metrics here. */
+export function rankDevelopment(records) {
+  return [...records].sort((a,b) => Number(eligible(b))-Number(eligible(a)) ||
+    (b.expectancyR ?? -Infinity)-(a.expectancyR ?? -Infinity) || b.totalTrades-a.totalTrades ||
+    a.strategyId.localeCompare(b.strategyId));
+}
 
-  const bhStart = candles[startIdx]?.close || 1;
-  const bhEnd = candles[candles.length - 1]?.close || bhStart;
-  const buyAndHoldPct = Number((((bhEnd - bhStart) / bhStart) * 100).toFixed(2));
-
-  const results = BACKTEST_STRATEGIES.map((meta) => {
-    const full = simulateSlice(candles, ind, meta.id, startIdx, candles.length, opts);
-    const is = simulateSlice(candles, ind, meta.id, startIdx, splitIdx, opts);
-    const oos = simulateSlice(candles, ind, meta.id, splitIdx, candles.length, opts);
-
-    let sampledCurve = full.equityCurve;
-    if (sampledCurve.length > 80) {
-      const step = (sampledCurve.length - 1) / 79;
-      sampledCurve = Array.from({ length: 80 }, (_, idx) => sampledCurve[Math.round(idx * step)]);
-    }
-
-    let verdict = 'Negative Expectancy';
-    if (full.totalTrades < 10) verdict = 'Low Sample (<10)';
-    else if (full.profitFactor >= 1.5 && is.profitFactor > 1.0 && oos.profitFactor > 1.0 && full.maxDrawdownPct <= 20) {
-      verdict = 'Both historical splits positive';
-    } else if (full.profitFactor >= 1.2 && full.expectancyR > 0 && oos.profitFactor >= 1.0) {
-      verdict = 'OOS Positive';
-    } else if (full.profitFactor >= 1.0) {
-      verdict = 'Mixed / Regime-Bound';
-    }
-
-    return {
-      strategyId: meta.id,
-      strategyName: meta.name,
-      description: meta.description,
-      totalTrades: full.totalTrades,
-      wins: full.wins,
-      losses: full.losses,
-      winRatePct: Number(full.winRatePct.toFixed(1)),
-      avgWinR: Number(full.avgWinR.toFixed(2)),
-      avgLossR: Number(full.avgLossR.toFixed(2)),
-      expectancyR: Number(full.expectancyR.toFixed(2)),
-      totalR: Number(full.totalR.toFixed(2)),
-      profitFactor: Number(full.profitFactor.toFixed(2)),
-      isProfitFactor: Number(is.profitFactor.toFixed(2)),
-      oosProfitFactor: Number(oos.profitFactor.toFixed(2)),
-      netReturnPct: Number(full.netReturnPct.toFixed(2)),
-      maxDrawdownPct: Number(full.maxDrawdownPct.toFixed(2)),
-      maxConsecLosses: full.maxConsecLosses,
-      finalEquity: Number(full.finalEquity.toFixed(2)),
-      buyAndHoldPct,
-      verdict,
-      equityCurve: sampledCurve,
-      recentTrades: full.trades.slice(-20).reverse(),
-    };
-  });
-
-  // Rank prioritizing BOTH In-Sample & Out-of-Sample profitability
-  const ranked = [...results].sort((a, b) => {
-    const scoreTier = (r) => {
-      if (r.totalTrades < 10) return 0;
-      if (r.isProfitFactor > 1 && r.oosProfitFactor > 1) return 2;
-      if (r.expectancyR > 0) return 1;
-      return 0;
-    };
-    const ta = scoreTier(a);
-    const tb = scoreTier(b);
-    if (ta !== tb) return tb - ta;
-    return b.expectancyR - a.expectancyR;
-  });
-
+function metrics(result) {
   return {
-    asset: normAsset,
-    market,
-    symbolLabel: 'COMEX Gold Futures (GC=F)',
-    dataSource: 'Yahoo Finance COMEX GC=F rolling futures OHLCV (public research feed)',
-    historyQuality: futuresHistory.quality,
-    historyNote: 'Rolling GC=F, not a fixed-expiry GC/MGC contract. Roll gaps, missing/session-short bars and delayed data may affect results; 4H uses UTC buckets of completed hourly bars. Research sizing is fractional, not integer futures contracts.',
-    interval: normInterval,
-    totalBarsFetched: candles.length,
-    barsTested: candles.length - startIdx,
-    testStart: new Date(candles[startIdx].time).toISOString(),
-    splitDate: new Date(candles[splitIdx].time).toISOString(),
-    testEnd: new Date(candles[candles.length - 1].time).toISOString(),
-    assumptions: {
-      entryModel: 'Next-bar Open (zero lookahead)',
-      conflictRule: 'Stop first on ambiguous candles; gap-through stop filled at worse open. Drawdown uses closed-trade equity.',
-      riskPerTradePct,
-      feePctRoundTrip: resolvedFee,
-      rrTarget,
-      allowShorts,
-    },
-    buyAndHoldPct,
-    topStrategyId: ranked[0]?.strategyId ?? 'darvas_box_20',
-    results: ranked,
+    totalTrades:result.totalTrades,wins:result.wins,losses:result.losses,
+    winRatePct:rounded(result.winRatePct,1),avgWinR:rounded(result.avgWinR),avgLossR:rounded(result.avgLossR),
+    expectancyR:rounded(result.expectancyR),totalR:rounded(result.totalR),profitFactor:rounded(result.profitFactor),
+    netReturnPct:rounded(result.netReturnPct),maxDrawdownPct:rounded(result.maxDrawdownPct),
+    maxConsecLosses:result.maxConsecLosses,finalEquity:rounded(result.finalEquity)
   };
 }
 
+export function compareBacktestHistory(history,opts) {
+  const {market,interval}=opts;
+  const candles=history.candles;
+  if (!candles || candles.length < 240) throw new Error('Insufficient historical candles (240 minimum, including 205 warm-up).');
+  const ind=precomputeIndicators(candles);
+  const startIdx=205;
+  const splitIdx=startIdx+Math.floor((candles.length-startIdx)*0.6);
+  const buyAndHoldPct=rounded((candles[splitIdx-1].close/candles[startIdx].open-1)*100);
+  const intraday=['asian_box_brk','lon_orb_1h','kz_box_20_10'];
+  const development=BACKTEST_STRATEGIES.filter(meta=>['5m','15m','1h'].includes(interval)||!intraday.includes(meta.id)).map(meta=>({
+    ...simulateSlice(candles,ind,meta.id,startIdx,splitIdx,opts),strategyId:meta.id,meta
+  }));
+  const ranked=rankDevelopment(development);
+  const chosen=ranked.find(eligible);
+  const holdout=chosen?simulateSlice(candles,ind,chosen.strategyId,splitIdx,candles.length,opts):null;
+  const stress=chosen?simulateSlice(candles,ind,chosen.strategyId,splitIdx,candles.length,{...opts,feePctRoundTrip:opts.feePctRoundTrip*2}):null;
+  const validationStatus=!chosen?'NO_DEVELOPMENT_CANDIDATE':
+    holdout.totalTrades<30?'INSUFFICIENT_HOLDOUT_TRADES':
+    !(holdout.expectancyR>0&&holdout.profitFactor>1&&stress.expectancyR>0&&stress.profitFactor>1)?'HOLDOUT_OR_STRESS_FAILED':
+    'FURTHER_FORWARD_REVIEW_REQUIRED';
+  const results=ranked.map(r=>{
+    const sampled=r.equityCurve.length<=80?r.equityCurve:Array.from({length:80},(_,i)=>r.equityCurve[Math.round(i*(r.equityCurve.length-1)/79)]);
+    return {
+      strategyId:r.strategyId,strategyName:r.meta.name,description:r.meta.description,...metrics(r),
+      isProfitFactor:rounded(r.profitFactor),oosProfitFactor:r===chosen?rounded(holdout.profitFactor):null,
+      buyAndHoldPct,verdict:r.totalTrades<20?'Low Sample (<20)':eligible(r)?'Development candidate':'Development not qualified',
+      equityCurve:sampled,recentTrades:r.trades.slice(-20).reverse().map(t=>({...t,rMultiple:rounded(t.rMultiple)}))
+    };
+  });
+  return {
+    asset:'GC=F',market,symbolLabel:'COMEX Gold Futures (GC=F)',
+    dataSource:'Yahoo Finance COMEX GC=F rolling futures OHLCV (public research feed)',
+    historyQuality:history.quality?{...history.quality,availableBars:history.quality.availableBars??candles.length,requestedBars:history.quality.requestedBars??candles.length}:null,
+    historyNote:'Rolling GC=F, not a fixed-expiry GC/MGC contract. Roll gaps, missing/session-short bars and delayed data may affect results; 4H uses UTC buckets of completed hourly bars. Research sizing is fractional, not integer futures contracts.',
+    interval,totalBarsFetched:candles.length,barsTested:candles.length-startIdx,
+    testStart:new Date(candles[startIdx].time).toISOString(),
+    splitDate:new Date(candles[splitIdx].time).toISOString(),
+    testEnd:new Date(candles[candles.length-1].time).toISOString(),
+    assumptions:{entryModel:'Next-bar Open (zero lookahead)',conflictRule:'Stop first on ambiguous candles; gap-through stop filled at worse open. Signal exits fill at next open. Risk denominator includes estimated round-trip cost. Drawdown uses closed-trade equity.',riskPerTradePct:opts.riskPerTradePct,feePctRoundTrip:opts.feePctRoundTrip,rrTarget:opts.rrTarget,allowShorts:opts.allowShorts},
+    buyAndHoldPct,topStrategyId:chosen?.strategyId??null,selectionMethod:'development-only-v2',validationStatus,
+    holdout:holdout?{strategyId:chosen.strategyId,base:metrics(holdout),stress:metrics(stress),stressFeePct:opts.feePctRoundTrip*2}:null,
+    results,executionAllowed:false
+  };
+}

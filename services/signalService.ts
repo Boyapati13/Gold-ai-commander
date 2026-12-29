@@ -109,7 +109,7 @@ export async function runBacktest(params: {
     riskPct: String(params.riskPerTradePct),
   });
   const api = await tryApiJson<BacktestResponse>(`/api/signals/backtest?${query.toString()}`);
-  if (api?.market === params.market) return api;
+  if (api?.market === params.market && api.interval===params.interval && api.selectionMethod === 'development-only-v2' && api.executionAllowed===false) return api;
   const {runBacktestComparison}=await import('../backtestEngine.js');
   return runBacktestComparison(params);
 }

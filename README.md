@@ -237,3 +237,43 @@ The entire recent calendar may not be historically complete. A minimum of 30
 holdout trades only permits further research review, never live execution.
 The regular technical alert dispatcher also fails closed for missing/stale/
 partial calendars and within ±15 minutes of selected scheduled releases.
+
+### Strategy validation and actual-fill journal (development-only-v2)
+
+The technical strategy comparison uses 205 warm-up bars then ranks candidates
+using the first 60% of the remaining bars only. At least 20 trades, positive
+net expectancy and a defined profit factor above 1 are required to select a
+candidate. Only that candidate is evaluated on the reserved last 40%, once at
+the entered cost and once at doubled cost. A minimum of 30 holdout trades and
+positive results under both costs permits further forward review, not promotion.
+The same repeatedly inspected holdout is not an independent forward test.
+Signal exits fill on the next bar open; protective stop/target ambiguity is
+stop-first. Position risk includes estimated round-trip cost; gap losses may
+still exceed it. Profit factor is undefined when gross loss is zero. UTC
+intraday session strategies are not compared on 4H or daily bars.
+
+The news strategy lab accepts a **local JSON archive** (format in the UI)
+containing licensed historical 5m OHLC, all scheduled event conflicts and
+optional point-in-time initial-release actual/consensus values. The surprise
+overlay compares a predeclared macro-direction hypothesis with momentum on
+the same timestamp-eligible events. Values without pre-release consensus or
+actual arrival by the 10-minute confirmation cutoff are excluded from the
+overlay. The archive is processed in memory on the device; its authenticity,
+coverage, price basis and licensing are the user's responsibility.
+
+XAUUSD planning requires estimated spread, slippage, commissions, leverage,
+free margin, contract size/lot step and (in prop-firm mode) remaining daily and
+total loss headroom. It floors lot size to the entered increment and caps
+estimated loss by the smallest risk allowance after the reserve. It cannot
+guarantee stop fills or prop-firm compliance. Journal exits must be recorded
+using actual filled price and cash fees, with outcome determined by net P&L;
+historical entries created under previous versions may contain assumed fills.
+Custom ounces-per-lot are stored in the optional contractSizeOz journal field.
+Deploy the updated Firestore rules before using nonstandard contract sizes with
+cloud sync. Standard 100-oz lots are backward-compatible.
+
+NinjaTrader broker snapshots show explicit delayed/unknown/stale status and
+bid/ask spread. A recent snapshot is still read-only and not a verified
+executable feed. Screen alerts require the app to stay open; no native
+background push was added. No automatic orders, paid provider activation or
+changes to TimesFM model licensing are included.

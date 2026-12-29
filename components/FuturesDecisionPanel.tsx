@@ -1,3 +1,4 @@
+import {assessBrokerSnapshot} from '../research/broker-readiness.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -270,6 +271,14 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
 
   const tone = activeFutures ? verdictTone(activeFutures.verdict) : verdictTone('NEUTRAL');
 
+  const [quoteClock,setQuoteClock]=useState(Date.now());
+  useEffect(()=>{
+    if(!ntStatus?.connected||!ntFeed)return;
+    setQuoteClock(Date.now());
+    const timer=window.setInterval(()=>setQuoteClock(Date.now()),1000);
+    return ()=>window.clearInterval(timer);
+  },[ntStatus?.connected,ntFeed]);
+  const brokerReadiness=assessBrokerSnapshot(ntFeed,quoteClock);
   const gcSnap = ntFeed?.snapshots?.gc ?? null;
   const mgcSnap = ntFeed?.snapshots?.mgc ?? null;
   const gcLast = readNum(gcSnap, ['last', 'lastPrice', 'price', 'close']);
@@ -379,7 +388,8 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
               <strong className="text-slate-100">{ntFeed.contracts?.gc ?? 'Unresolved GC'} · {ntFeed.intervalKey ?? selectedInterval} · broker snapshots</strong>
               <span className="text-slate-400">Provider quote: {ntFeed.quoteObservedAt ? new Date(ntFeed.quoteObservedAt).toLocaleString('en-GB',{timeZone:'Europe/Malta'})+' Malta' : 'Missing timestamp'} · age {ntFeed.quoteAgeSeconds ?? '—'}s at retrieval</span>
             </div>
-            <p className="text-xs text-amber-300">{ntFeed.warning || 'Read-only data. Trade execution is disabled.'}</p>
+            <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-200">{brokerReadiness.label}</span><span className="rounded-full border border-white/10 px-2 py-1">Bid/ask spread: {brokerReadiness.spread==null?'—':'$'+fmtPrice(brokerReadiness.spread)}</span><span className="rounded-full border border-white/10 px-2 py-1">Trade alerts blocked</span></div>
+            <p className="text-xs text-slate-400">{ntFeed.warning || 'Read-only data. Trade execution is disabled.'} Neither a snapshot nor an entitlement flag proves executable data.</p>
             {ntFeed.intervalKey === selectedInterval && ntFeed.candles && ntFeed.candles.length > 0 && <BrokerCandleChart candles={ntFeed.candles} />}
             {ntFeed.analysis && ntFeed.intervalKey === selectedInterval && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">

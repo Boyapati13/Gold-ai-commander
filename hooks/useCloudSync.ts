@@ -98,7 +98,7 @@ function sanitizeTradePayload(
     entryPrice: Math.max(0.01, Number(trade.entryPrice) || 1),
     stopLoss: Math.max(0.01, Number(trade.stopLoss) || 1),
     takeProfit: Math.max(0.01, Number(trade.takeProfit) || 1),
-    positionSize: Math.max(0.01, Number(trade.positionSize) || 0.01),
+    positionSize: Math.max(0.001, Number(trade.positionSize) || 0.001),
     sizeUnit: trade.sizeUnit === 'contracts' ? 'contracts' : 'lots',
     instrument:
       trade.instrument === 'MGC' || trade.instrument === 'GC' ? trade.instrument : 'XAUUSD',
@@ -112,6 +112,7 @@ function sanitizeTradePayload(
     notes: String(trade.notes || '').slice(0, 1000),
     updatedAt: serverTimestamp(),
   };
+  if (trade.sizeUnit==='lots' && typeof trade.contractSizeOz==='number' && trade.contractSizeOz>0 && trade.contractSizeOz<=10000 && trade.contractSizeOz!==100) payload.contractSizeOz=trade.contractSizeOz;
   if (typeof trade.exitPrice === 'number' && trade.exitPrice > 0) {
     payload.exitPrice = trade.exitPrice;
   }
@@ -303,6 +304,7 @@ export function useCloudSync(): CloudSyncState {
             takeProfit: Number(data.takeProfit) || 0,
             exitPrice: typeof data.exitPrice === 'number' ? data.exitPrice : undefined,
             positionSize: Number(data.positionSize) || 0,
+            contractSizeOz: typeof data.contractSizeOz==='number'?data.contractSizeOz:undefined,
             sizeUnit: data.sizeUnit === 'contracts' ? 'contracts' : 'lots',
             instrument:
               data.instrument === 'MGC' || data.instrument === 'GC' ? data.instrument : 'XAUUSD',
@@ -424,6 +426,7 @@ export function useCloudSync(): CloudSyncState {
           updatedAt: serverTimestamp(),
         };
         if (patch.status) updatePayload.status = patch.status;
+        if (typeof patch.fees==='number' && Number.isFinite(patch.fees) && patch.fees>=0) updatePayload.fees=patch.fees;
         if (typeof patch.exitPrice === 'number' && patch.exitPrice > 0) {
           updatePayload.exitPrice = patch.exitPrice;
         }
@@ -580,3 +583,4 @@ export function useCloudSync(): CloudSyncState {
     updateSettings,
   };
 }
+
