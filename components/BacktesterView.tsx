@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Play, TrendingDown, TrendingUp } from 'lucide-react';
 import { runBacktest } from '../services/signalService';
-import { BacktestMarket, BacktestResponse, BacktestStrategyResult } from '../types';
+import { BacktestResponse, BacktestStrategyResult } from '../types';
 
 const INTERVALS = [
   { id: '5m', label: '5m' },
@@ -96,7 +96,6 @@ const EquityChart: React.FC<{ result: BacktestStrategyResult }> = ({ result }) =
 };
 
 const BacktesterView: React.FC = () => {
-  const [market, setMarket] = useState<BacktestMarket>('GC_FUTURES');
   const [interval, setIntervalValue] = useState<string>('4h');
   const [bars, setBars] = useState<number>(3000);
   const [rrTarget, setRrTarget] = useState<number>(2.5);
@@ -115,7 +114,7 @@ const BacktesterView: React.FC = () => {
     setData(null);
     try {
       const res = await runBacktest({
-        market,
+        market: 'GC_FUTURES',
         interval,
         bars,
         rrTarget,
@@ -130,13 +129,7 @@ const BacktesterView: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [market, interval, bars, rrTarget, feePct, allowShorts, riskPct]);
-
-  useEffect(() => {
-    execute();
-    // Auto-run once on mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [interval, bars, rrTarget, feePct, allowShorts, riskPct]);
 
   const selectedStrategy =
     data?.results.find((r) => r.strategyId === selectedStrategyId) || data?.results[0] || null;
@@ -150,7 +143,7 @@ const BacktesterView: React.FC = () => {
             Historical Strategy Backtester
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Historical strategy research on closed COMEX gold futures bars, or a separately selected PAXG proxy. Next-bar entries, gap-aware stops and cost deduction.
+            Historical strategy research on closed COMEX gold futures bars. Next-bar entries, gap-aware stops and cost deduction.
           </p>
         </div>
 
@@ -168,11 +161,8 @@ const BacktesterView: React.FC = () => {
       {/* Controls Bar */}
       <section className="grid grid-cols-1 gap-4 rounded-xl border border-white/[0.08] bg-[#11161d] p-5 sm:grid-cols-2 lg:grid-cols-6">
         <div className="space-y-1.5">
-          <label htmlFor="bt-market" className="text-xs font-medium text-slate-400">Historical market</label>
-          <select id="bt-market" value={market} disabled={isLoading} onChange={(e) => { const next = e.target.value as BacktestMarket; setMarket(next); setData(null); if (next === 'PAXG_PROXY') setBars(b => Math.min(b, 3000)); }} className="w-full rounded-lg border border-white/[0.08] bg-[#0b0e12] px-3 py-2 text-xs text-slate-100">
-            <option value="GC_FUTURES">COMEX Gold Futures · GC=F</option>
-            <option value="PAXG_PROXY">PAXGUSDT · Gold proxy</option>
-          </select>
+          <p className="text-xs font-medium text-slate-400">Historical market</p>
+          <div className="rounded-lg border border-white/[0.08] bg-[#0b0e12] px-3 py-2 text-xs text-slate-100">COMEX Gold Futures · GC=F</div>
         </div>
 
         <div className="space-y-1.5">
@@ -203,7 +193,7 @@ const BacktesterView: React.FC = () => {
             onChange={(e) => setBars(Number(e.target.value))}
             className="w-full rounded-lg border border-white/[0.08] bg-[#0b0e12] px-3 py-2 text-xs text-slate-100 focus:border-gold-500 focus:outline-none"
           >
-            {BAR_OPTIONS.filter(o => market === 'GC_FUTURES' || o.value <= 3000).map((o) => (
+            {BAR_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
@@ -275,6 +265,8 @@ const BacktesterView: React.FC = () => {
           <span>{error}</span>
         </div>
       )}
+
+      {!data && !isLoading && !error && <p className="rounded-xl border border-white/10 bg-[#11161d] p-4 text-sm text-slate-400">Choose your timeframe and settings, then select Run Backtest.</p>}
 
       {data && winner && (
         <>

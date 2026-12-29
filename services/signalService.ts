@@ -5,7 +5,6 @@ import {
   BacktestResponse,
   EconomicCalendarResponse,
   GoldEventReactionResponse,
-  GoldFuturesScannerResponse,
   LiveSignal,
   NewsAlertsResponse,
   NinjaTraderGoldFeed,
@@ -14,11 +13,8 @@ import {
 } from '../types';
 import {
   analyzeAssetSignal,
-  runFuturesScanner,
   runMultiTimeframeScanner,
 } from '../signalEngine.js';
-import { runBacktestComparison } from '../backtestEngine.js';
-import { computeLiveGoldEventReactions } from '../research/event-reactions.js';
 import {
   fetchGoldNewsAlerts as fetchGoldNewsAlertsServer,
   fetchGoldNewsAlertsClient,
@@ -63,17 +59,12 @@ export async function fetchSignalScanner(): Promise<ScannerResponse> {
   return runMultiTimeframeScanner();
 }
 
-export async function fetchGoldFuturesScanner(): Promise<GoldFuturesScannerResponse> {
-  const api = await tryApiJson<GoldFuturesScannerResponse>('/api/futures/scanner');
-  if (api?.instrument === 'GC=F' && api.timeframes?.length === 5 && api.timeframes.every(c => c.signal?.asset === 'GC=F' && c.signal.sourceType === 'COMEX_PUBLIC' && c.signal.marketStatus?.executionEligible === false)) return api;
-  return runFuturesScanner();
-}
-
 export async function fetchGoldEventReactions(lookbackDays = 30): Promise<GoldEventReactionResponse> {
   const api = await tryApiJson<GoldEventReactionResponse>(
     `/api/futures/event-reactions?lookbackDays=${encodeURIComponent(String(lookbackDays))}`
   );
   if (api) return api;
+  const {computeLiveGoldEventReactions}=await import('../research/event-reactions.js');
   return computeLiveGoldEventReactions(lookbackDays);
 }
 
@@ -119,6 +110,7 @@ export async function runBacktest(params: {
   });
   const api = await tryApiJson<BacktestResponse>(`/api/signals/backtest?${query.toString()}`);
   if (api?.market === params.market) return api;
+  const {runBacktestComparison}=await import('../backtestEngine.js');
   return runBacktestComparison(params);
 }
 

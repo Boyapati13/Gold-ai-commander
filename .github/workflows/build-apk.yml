@@ -33,7 +33,7 @@ jobs:
           key: aurum-android-debug-keystore-v2
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Validate source and alert rules
         run: npm run lint && npm test

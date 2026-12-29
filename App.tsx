@@ -102,6 +102,7 @@ const App: React.FC = () => {
           <AppUpdateBanner updater={updater} />
           <div className={activeSection === 'SIGNALS' ? '' : 'hidden'}>
             <SignalsView
+              visible={activeSection === 'SIGNALS'}
               notifications={notifications}
               onOpenFeed={() => selectSection('TV_RESEARCH')}
               alertLog={cloud.alertLog}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 import type { EconomicCalendarResponse, MonitorStatus, ScreenNotice } from '../types';
 import { collectCalendarNotices } from '../utils/screenNotifications.js';

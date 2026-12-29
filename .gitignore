@@ -6,3 +6,5 @@ android/
 *.apk
 __pycache__/
 *.pyc
+*.log
+.venv/

@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
+    paths:
+      - 'timesfm_service/**'
+      - '.github/workflows/timesfm-forecast.yml'
   schedule:
     - cron: '0 * * * *' # Every hour UTC
 

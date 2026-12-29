@@ -8,10 +8,9 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { fetchCalendar, fetchGoldFuturesScanner } from '../services/signalService';
+import { fetchCalendar } from '../services/signalService';
 import {
   EconomicEvent,
-  GoldFuturesSignal,
   JournalTrade,
   LiveSignal,
   PersonalAccountSettings,
@@ -46,7 +45,6 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
   onUpdateSettings,
   onLogTrade,
 }) => {
-  const [futuresSignal, setFuturesSignal] = useState<GoldFuturesSignal | null>(null);
   const [calendarAvailable, setCalendarAvailable] = useState(false);
   const [nextEvent, setNextEvent] = useState<EconomicEvent | null>(null);
 
@@ -71,17 +69,6 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
   useEffect(() => {
     let active = true;
     setCalendarAvailable(false);
-    setFuturesSignal(null);
-    fetchGoldFuturesScanner()
-      .then((res) => {
-        if (!active) return;
-        const match =
-          res.timeframes.find((t) => t.intervalKey === selectedInterval)?.signal ||
-          null;
-        setFuturesSignal(match);
-      })
-      .catch(() => {});
-
     fetchCalendar()
       .then((cal) => {
         if (!active) return;
@@ -97,7 +84,7 @@ const PreTradeDeskPanel: React.FC<PreTradeDeskPanelProps> = ({
     };
   }, [selectedInterval]);
 
-  const activeSetup = liveSignal?.asset === 'GC=F' ? liveSignal : futuresSignal;
+  const activeSetup = liveSignal?.asset === 'GC=F' ? liveSignal : null;
 
   useEffect(() => {
     if (!activeSetup) return;

@@ -442,10 +442,10 @@ export interface BacktestStrategyResult {
   recentTrades: BacktestTrade[];
 }
 
-export type BacktestMarket = 'GC_FUTURES' | 'PAXG_PROXY';
+export type BacktestMarket = 'GC_FUTURES';
 
 export interface BacktestResponse {
-  asset: 'GC=F' | 'PAXGUSDT';
+  asset: 'GC=F';
   market: BacktestMarket;
   historyNote: string;
   historyQuality: { rawBars: number; validHourlyOrNativeBars: number; invalidBars: number; emptyBars: number; irregularBars: number; snapshotRows: number; notClosed: number; duplicateBars: number; partial4hBuckets: number; availableBars: number; requestedBars: number } | null;

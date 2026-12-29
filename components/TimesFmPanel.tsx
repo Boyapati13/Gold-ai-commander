@@ -21,11 +21,7 @@ import {
 
 interface TimesFmPanelProps {
   liveSignal: LiveSignal | null;
-  onSummaryChange?: (summary: {
-    bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
-    expectedMovePct: number;
-    interval: string;
-  } | null) => void;
+
 }
 
 function fmtUsd(val: number | null | undefined): string {
@@ -213,7 +209,7 @@ const ForecastFanChart: React.FC<{ data: TimesFmTimeframeForecast }> = ({ data }
   );
 };
 
-const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange }) => {
+const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal }) => {
   const [data, setData] = useState<TimesFmForecastResponse | null>(null);
   const [selectedTf, setSelectedTf] = useState<string>('1h');
   const [loading, setLoading] = useState<boolean>(true);
@@ -248,19 +244,7 @@ const TimesFmPanel: React.FC<TimesFmPanelProps> = ({ liveSignal, onSummaryChange
   const activeForecast = data?.timeframes?.[selectedTf] || null;
   const fresh = Boolean(data && activeForecast && forecastFresh(data, activeForecast, now));
 
-  useEffect(() => {
-    if (onSummaryChange) {
-      if (activeForecast && fresh) {
-        onSummaryChange({
-          bias: activeForecast.bias,
-          expectedMovePct: activeForecast.expectedMovePct,
-          interval: activeForecast.interval,
-        });
-      } else {
-        onSummaryChange(null);
-      }
-    }
-  }, [activeForecast, fresh, onSummaryChange]);
+
 
   const handleSaveEndpoint = () => {
     const saved = saveTimesFmEndpoint(draftUrl);

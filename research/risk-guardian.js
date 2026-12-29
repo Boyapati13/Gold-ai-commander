@@ -16,3 +16,16 @@ export function assessRisk({account, rules, trade, now = Date.now(), maxAgeMs = 
   if (!Number.isFinite(estimatedLossUsd) || estimatedLossUsd >= availableUsd) return blocked('loss-budget');
   return {allowed:true, estimatedLossUsd, availableUsd, advisoryOnly:true};
 }
+
+
+// Manual calculator only: never treats local user-entered figures as verified broker data.
+export function estimateManualRisk({symbol,accountBalance,riskPct,contracts,stopDistance,maxContracts,dailyRemaining,reserveUsd,roundTripFee} = {}) {
+  const multiplier = {GC:100,MGC:10}[symbol];
+  const valid = multiplier && [accountBalance,riskPct,contracts,stopDistance,maxContracts,dailyRemaining,reserveUsd,roundTripFee].every(Number.isFinite) && accountBalance>0 && riskPct>0 && riskPct<=100 && Number.isInteger(contracts) && contracts>0 && Number.isInteger(maxContracts) && maxContracts>0 && stopDistance>0 && dailyRemaining>=0 && reserveUsd>=0 && roundTripFee>=0;
+  if(!valid) return {perContractCost:0,targetRiskDollars:0,recommendedContracts:0,withinBudget:false};
+  const perContractCost=stopDistance*multiplier+roundTripFee;
+  const targetRiskDollars=accountBalance*riskPct/100;
+  const riskBudget=Math.min(targetRiskDollars,Math.max(0,dailyRemaining-reserveUsd));
+  const recommendedContracts=Math.max(0,Math.min(maxContracts,Math.floor(riskBudget/perContractCost)));
+  return {perContractCost,targetRiskDollars,recommendedContracts,withinBudget:contracts<=recommendedContracts};
+}

@@ -127,7 +127,7 @@ jobs use COMEX rolling futures (Yahoo Finance `GC=F`). All five scanner timefram
 require at least 200 completed, valid OHLC bars; quote timestamps are provider
 timestamps, not generated locally. 4-hour bars are UTC-aggregated from hourly
 bars with real session gaps preserved. No crypto token or spot replacement is
-used. PAXG remains an explicitly selected historical backtest comparison only.
+used. Backtesting also uses COMEX only.
 
 **Public GC=F is delayed research, not a licensed real-time GC/MGC contract feed.**
 A directional score or indicative entry is not an executable alert. Confirmed
@@ -162,7 +162,7 @@ fixtures. It does not certify performance or live delivery.
 
 ## Historical futures strategy research
 
-The Backtester defaults to public Yahoo Finance COMEX `GC=F` historical OHLCV, with an explicit optional `PAXG_PROXY` market. The `market=GC_FUTURES` API never silently falls back to crypto proxy data. The feed requests 60 days for 5/15-minute bars, two years for hourly and UTC-aggregated 4-hour bars, and ten years for daily bars, subject to provider availability. Invalid/empty rows, appended quote snapshots and bars not complete as of the delayed feed timestamp are excluded; irregular historical session bars are retained. Session-short 4-hour buckets are reported. Yahoo is a rolling futures research series, not verified fixed-expiry broker tick/bid/ask data or a roll-adjusted dataset. Backtesting uses simplified fractional risk sizing and closed-trade drawdown, not exchange contract or prop-firm evaluation simulation; stop gaps use the worse next available opening price. For execution research, obtain entitled fixed-expiry GC/MGC data and spreads/commissions from your broker. No live orders are placed.
+The Backtester uses public Yahoo Finance COMEX `GC=F` historical OHLCV only, started explicitly with Run Backtest. The API rejects cryptocurrency proxies. The feed requests 60 days for 5/15-minute bars, two years for hourly and UTC-aggregated 4-hour bars, and ten years for daily bars, subject to provider availability. Invalid/empty rows, appended quote snapshots and bars not complete as of the delayed feed timestamp are excluded; irregular historical session bars are retained. Session-short 4-hour buckets are reported. Yahoo is a rolling futures research series, not verified fixed-expiry broker tick/bid/ask data or a roll-adjusted dataset. Backtesting uses simplified fractional risk sizing and closed-trade drawdown, not exchange contract or prop-firm evaluation simulation; stop gaps use the worse next available opening price. For execution research, obtain entitled fixed-expiry GC/MGC data and spreads/commissions from your broker. No live orders are placed.
 
 ### Private COMEX data connection (Massive)
 
@@ -207,3 +207,7 @@ enabled automatically. See [TimesFM research guide](timesfm_service/README.md).
 In **Market feed → Tauric · Personal API key**, enter your own key and choose a separate unlock passphrase (at least 12 characters). The app encrypts the key with AES-256-GCM and a PBKDF2-SHA-256 derived key (600,000 iterations, random salt and IV), then saves only the encrypted record in local storage, scoped to the current signed-in profile or guest profile. No key is synced to Firebase, stored in the repository, sent to the app server, or included in the APK. Lock, remove, or re-enter the key from the same panel. It locks when leaving the panel, changing accounts, or backgrounding the app; the passphrase is needed again. Clearing app/site data removes the vault. This is passphrase encryption, not a hardware-backed Android Keystore; an unlocked or compromised device/app context can still access the key.
 
 Read-only requests go directly to `https://api.tauric.ai` (native Capacitor HTTP on Android, browser fetch on HTTPS web). A browser may be blocked by Tauric CORS; there is deliberately no shared proxy fallback. Account verification, the COMEX continuous quote, cross-asset gauges, CFTC positioning, and cited gold headlines are separate from the live trading feed, alerts, and TimesFM. Data is held in memory while the panel is open and unlocked. No background collection, account AI calls, automatic order execution, or claimed trading accuracy improvement. Actual API entitlements and device connectivity must be confirmed with your own key. Respect the provider's data usage terms and quotas.
+
+### Focused gold-only operation
+
+The market desk shares one multi-timeframe COMEX scanner with the futures view and pre-trade checklist. Broker and event-study requests run only while their futures tab is open; TimesFM research loads when requested. News, the calendar, and research-watch polling remain mounted across app navigation for in-app notifications. Historical strategy testing starts only on request, and the previous crypto-token backtest option is no longer available. Manual futures risk estimates are based on entered values only; there is no verified broker-account permission verdict or assumed intraday margin. The optional market-data integrations remain read-only.

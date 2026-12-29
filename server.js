@@ -303,7 +303,7 @@ app.get('/api/news/calendar', async (req, res) => {
 app.get('/api/signals/backtest', async (req, res) => {
   try {
     const market = req.query.market ?? 'GC_FUTURES';
-    if (!['GC_FUTURES', 'PAXG_PROXY'].includes(market)) return res.status(400).json({ error: 'Unsupported market' });
+    if (market !== 'GC_FUTURES') return res.status(400).json({ error: 'Unsupported market' });
     const interval = typeof req.query.interval === 'string' ? req.query.interval : '4h';
     if (!['5m', '15m', '1h', '4h', '1d'].includes(interval)) return res.status(400).json({ error: 'Unsupported interval' });
     const bars = Number(req.query.bars) || 1500;

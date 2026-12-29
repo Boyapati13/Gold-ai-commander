@@ -21,6 +21,7 @@ test('rejects unexpected symbol, never falls back to crypto',async()=>{
 });
 test('backtester rejects an unknown market or timeframe instead of silently substituting',async()=>{
  await assert.rejects(runBacktestComparison({market:'UNKNOWN'}),/Unsupported backtest market/);
+ await assert.rejects(runBacktestComparison({market:'PAXG_PROXY'}),/Unsupported backtest market/);
  await assert.rejects(runBacktestComparison({interval:'3h'}),/Unsupported backtest interval/);
 });
 

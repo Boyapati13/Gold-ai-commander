@@ -12,7 +12,6 @@ import {
 import {
   disconnectNinjaTrader,
   fetchGoldEventReactions,
-  fetchGoldFuturesScanner,
   fetchNinjaTraderAuthUrl,
   fetchNinjaTraderGoldFeed,
   fetchNinjaTraderStatus,
@@ -20,25 +19,23 @@ import {
 import {
   AssetSymbol,
   GoldEventReactionResponse,
-  GoldFuturesScannerResponse,
   GoldFuturesSignal,
   NinjaTraderGoldFeed,
   NinjaTraderStatus,
   SignalVerdict,
+  ScannerResponse,
 } from '../types';
 
 interface FuturesDecisionPanelProps {
+  scanner: ScannerResponse | null;
+  scannerLoading: boolean;
+  scannerError: string | null;
+  onRefreshScanner: () => void;
   selectedInterval: string;
   onSelectInterval: (intervalKey: string) => void;
   onSendFuturesToCalculator: () => void;
   onOpenChart: (asset: AssetSymbol) => void;
-  onSummaryChange?: (summary: {
-    price: number;
-    verdict: SignalVerdict;
-    score: number;
-    basisUsd: number | null;
-    ntConnected: boolean;
-  } | null) => void;
+
 }
 
 function fmtPrice(v: number | null | undefined) {
@@ -86,17 +83,18 @@ export function BrokerCandleChart({candles}:{candles:NonNullable<NinjaTraderGold
 }
 
 const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
+  scanner, scannerLoading, scannerError, onRefreshScanner,
   selectedInterval,
   onSelectInterval,
   onSendFuturesToCalculator,
   onOpenChart,
-  onSummaryChange,
 }) => {
-  const [futuresScan, setFuturesScan] = useState<GoldFuturesScannerResponse | null>(null);
+  const cells = scanner?.assets.find(a => a.asset === 'GC=F')?.timeframes;
+  const futuresScan = cells && scanner ? {updatedAt:scanner.updatedAt,timeframes:cells} : null;
   const [eventStudy, setEventStudy] = useState<GoldEventReactionResponse | null>(null);
-  const [loadingFutures, setLoadingFutures] = useState<boolean>(true);
+  const loadingFutures = scannerLoading;
   const [loadingEvents, setLoadingEvents] = useState<boolean>(true);
-  const [futuresError, setFuturesError] = useState<string | null>(null);
+  const futuresError = scannerError;
 
   // Event-reaction & session research filters
   const [lookbackDays, setLookbackDays] = useState<5 | 15 | 30>(30);
@@ -149,40 +147,18 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
     return ()=>window.clearInterval(id);
   },[ntStatus?.connected,ntStatus?.environment,selectedInterval,loadBrokerAndFeed]);
 
-  const refreshFutures = useCallback(async () => {
-    setLoadingFutures(true);
-    setLoadingEvents(true);
-    setFuturesError(null);
-    try {
-      const [scan, eventsResp] = await Promise.all([
-        fetchGoldFuturesScanner(),
-        fetchGoldEventReactions(lookbackDays).catch(() => null),
-        loadBrokerAndFeed(),
-      ]);
-      setFuturesScan(scan);
-      setEventStudy(eventsResp);
-    } catch (err: any) {
-      setFuturesError(err?.message || 'Unable to load COMEX Gold Futures data.');
-      setFuturesScan(null);
-      setEventStudy(null);
-    } finally {
-      setLoadingFutures(false);
-      setLoadingEvents(false);
-    }
-  }, [loadBrokerAndFeed, lookbackDays]);
-
-  const handleLookbackChange = async (days: 5 | 15 | 30) => {
-    setLookbackDays(days);
-    setLoadingEvents(true);
-    try {
-      const resp = await fetchGoldEventReactions(days);
-      setEventStudy(resp);
-    } catch {
-      // keep prior state on transient error
-    } finally {
-      setLoadingEvents(false);
-    }
-  };
+  // The desk owns the scanner. Fetch the separate event study only when this tab opens or its range changes.
+  const eventsRequest=useRef(0);
+  const loadEvents=useCallback(async(days:5|15|30)=>{
+    const request=++eventsRequest.current;setLoadingEvents(true);setEventStudy(null);
+    try{const response=await fetchGoldEventReactions(days);if(request===eventsRequest.current)setEventStudy(response);}
+    catch{/* No event study shown on failure. */}
+    finally{if(request===eventsRequest.current)setLoadingEvents(false);}
+  },[]);
+  useEffect(()=>{void loadEvents(lookbackDays);return()=>{++eventsRequest.current;};},[lookbackDays,loadEvents]);
+  useEffect(()=>{void loadBrokerAndFeed();return()=>{++brokerRequest.current;};},[loadBrokerAndFeed]);
+  const refreshFutures=()=>{onRefreshScanner();void loadEvents(lookbackDays);void loadBrokerAndFeed();};
+  const handleLookbackChange=(days:5|15|30)=>setLookbackDays(days);
 
   const filteredEventRows = useMemo(() => {
     if (!eventStudy?.events) return [];
@@ -226,10 +202,6 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   }, [filteredEventRows, includeOverlapping]);
 
   useEffect(() => {
-    refreshFutures();
-  }, [refreshFutures]);
-
-  useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       if (!popupRef.current || event.source !== popupRef.current) return;
@@ -254,25 +226,12 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   }, [loadBrokerAndFeed, ntEnv, selectedInterval]);
 
   const activeCell =
-    futuresScan?.timeframes.find((t) => t.intervalKey === selectedInterval) ||
-    futuresScan?.timeframes[1] ||
-    null;
-  const activeFutures: GoldFuturesSignal | null = activeCell?.signal ?? null;
+    futuresScan?.timeframes.find((t) => t.intervalKey === selectedInterval) || null;
+  const candidate=activeCell?.signal as GoldFuturesSignal|undefined;
+  const risk=candidate?.contractRisk;
+  const activeFutures:GoldFuturesSignal|null = candidate && risk && [risk.mgcStopRiskUsd,risk.gcStopRiskUsd,risk.mgcTp2Usd,risk.gcTp2Usd].every(Number.isFinite) ? candidate : null;
 
-  useEffect(() => {
-    if (!onSummaryChange) return;
-    if (!activeFutures) {
-      onSummaryChange(null);
-      return;
-    }
-    onSummaryChange({
-      price: activeFutures.price,
-      verdict: activeFutures.verdict,
-      score: activeFutures.score,
-      basisUsd: activeFutures.basisUsd,
-      ntConnected: Boolean(ntStatus?.connected),
-    });
-  }, [activeFutures, ntStatus?.connected, onSummaryChange]);
+
 
   const handleConnectNinjaTrader = async () => {
     setNtError(null);
@@ -518,7 +477,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
           </div>
           <div className="font-mono text-xs text-slate-400 tabular-nums">
             {futuresScan?.updatedAt
-              ? `COMEX Synced ${new Date(futuresScan.updatedAt).toISOString().slice(11, 19)} UTC`
+              ? `Research updated ${new Date(futuresScan.updatedAt).toLocaleTimeString('en-GB',{timeZone:'Europe/Malta'})} Malta`
               : 'Loading COMEX futures candles...'}
           </div>
         </div>
@@ -576,7 +535,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
                   </span>
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500">
-                  {activeFutures.dataSource} · Last COMEX tick {new Date(activeFutures.quoteObservedAt).toLocaleString('en-GB', { timeZone: 'Europe/Malta' })} Malta
+                  {activeFutures.dataSource} · Observed quote {new Date(activeFutures.quoteObservedAt).toLocaleString('en-GB', { timeZone: 'Europe/Malta' })} Malta
                 </div>
               </div>
 

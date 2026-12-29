@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Activity, Bell, BellRing, CalendarClock, CheckCircle2, ChevronRight, ExternalLink, Newspaper, ShieldCheck, X, Volume2, VolumeX } from 'lucide-react';
-import type { MonitorStatus, ScreenNotice, ScreenNoticeKind } from '../types';
+import type { MonitorStatus, ScreenNoticeKind } from '../types';
 import type { NotificationCenterState } from '../hooks/useNotificationCenter';
 import { unlockAudioContext } from '../utils/alertAudio';
 const META={

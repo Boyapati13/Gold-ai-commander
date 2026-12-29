@@ -1,43 +1,21 @@
-# Building a Standalone Android `.apk` for Aurum Gold Desk
+# Aurum Gold Desk — Android installation
 
-This project is now **100% standalone-ready** — it runs live Gold (`XAU/USD`) signals, the 7-gate formula, live RSS `BUY/SELL` news alerts, backtesting, TradingView charts, and the Risk & Journal calculator directly on the phone's internet connection with **no backend server required**.
+Download the latest signed standalone debug APK from the [GitHub Releases page](https://github.com/Boyapati13/Gold-ai-commander/releases/tag/latest-apk). Install on the same device to preserve your local journal and encrypted Tauric vault when the signing certificate is unchanged. Android may require permission to install from the browser or file manager; only install releases from this repository.
 
-> Because Android SDK, Java, and Gradle are not available inside this browser build sandbox, the binary `.apk` file must be compiled on your computer or via GitHub Actions.
+The app supports delayed COMEX gold futures research, news and calendar reminders, read-only personal Tauric access, TradingView charts, risk estimates and on-demand historical backtests. These are research tools, not verified executable entry signals. Licensed live GC/MGC data and NinjaTrader OAuth require their own authorized connection; background/lock-screen push alerts are not provided by the APK. Internet access is required for fresh data. The personal Tauric API key stays in the locally encrypted vault and is sent only to Tauric during an unlocked session.
 
----
+## Build locally
 
-## Option 1 — True Standalone `.apk` (No Server Needed, Uses Phone Internet Only)
-
-Using **Capacitor** (`capacitor.config.ts` is already included with `CapacitorHttp` enabled so Android bypasses WebView CORS for Binance, Yahoo Finance `DXY/US10Y/GC=F`, and RSS feeds):
+Use Node.js 22, Java 21, Android Studio and an installed Android SDK. The GitHub Actions workflow is the reference build.
 
 ```bash
-# 1. Install Capacitor packages
-npm install @capacitor/core @capacitor/cli @capacitor/android
-
-# 2. Build the production web bundle
-npm run build
-
-# 3. Create the Android project (first time only)
-npx cap add android
-
-# 4. Sync web assets & config into Android
+npm ci
+npm run lint && npm test && npm run build
+npm install --no-save @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+npx cap add android  # first time only
 npx cap sync android
-
-# 5. Build the debug APK (requires Android Studio / JDK 17+)
 cd android
 ./gradlew assembleDebug
 ```
 
-Your installable `.apk` will be at:
-`android/app/build/outputs/apk/debug/app-debug.apk`
-
-*(Or run `npx cap open android` to open in Android Studio and generate a signed release `.apk`.)*
-
----
-
-## Option 2 — Quick `.apk` via PWABuilder (Zero Local Setup)
-
-1. Deploy this app to a public HTTPS URL (or use the shared HTTPS URL).
-2. Open [https://www.pwabuilder.com](https://www.pwabuilder.com) and paste the HTTPS URL.
-3. Click **Package for stores → Android → Download `.apk` / `.aab`**.
-4. Install the downloaded `.apk` on your Android phone.
+The generated APK is `android/app/build/outputs/apk/debug/app-debug.apk`. Local debug builds use the local signing key and may not update an official release in place; export your journal before replacing an installation. The existing CI publishes version metadata for app update checks.

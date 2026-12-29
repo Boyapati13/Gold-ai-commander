@@ -92,72 +92,6 @@ export const BACKTEST_STRATEGIES = [
   },
 ];
 
-// --- Historical Data Fetcher (paginates up to 3,000 genuine closed candles) ---
-
-const klineCache = new Map();
-const KLINE_CACHE_TTL_MS = 5 * 60 * 1000;
-
-async function fetchJson(url, timeoutMs = 12000) {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0' },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new Error(`Upstream ${res.status} from ${new URL(url).hostname}`);
-  return res.json();
-}
-
-export async function fetchHistoricalCandles(_asset = 'XAUUSD', interval = '1d', targetBars = 2000) {
-  const normAsset = 'XAUUSD';
-  const normInterval = INTERVAL_MS[interval] ? interval : '1d';
-  const symbol = 'PAXGUSDT';
-  const clampedBars = Math.max(300, Math.min(3000, Math.round(targetBars)));
-  const cacheKey = `${symbol}:${normInterval}:${clampedBars}`;
-
-  const hit = klineCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < KLINE_CACHE_TTL_MS) return hit.candles;
-
-  let combined = [];
-  let endTime = undefined;
-  const maxPages = Math.ceil(clampedBars / 1000);
-
-  for (let page = 0; page < maxPages; page++) {
-    const remaining = clampedBars - combined.length;
-    if (remaining <= 0) break;
-    const limit = Math.min(1000, remaining);
-    const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${normInterval}&limit=${limit}${
-      endTime ? `&endTime=${endTime}` : ''
-    }`;
-    const batch = await fetchJson(url);
-    if (!Array.isArray(batch) || batch.length === 0) break;
-    combined = [...batch, ...combined];
-    if (batch.length < limit) break;
-    endTime = Number(batch[0][0]) - 1;
-  }
-
-  const seen = new Set();
-  const dedup = [];
-  for (const row of combined) {
-    const t = Number(row[0]);
-    if (!seen.has(t)) {
-      seen.add(t);
-      dedup.push({
-        time: t,
-        open: Number(row[1]),
-        high: Number(row[2]),
-        low: Number(row[3]),
-        close: Number(row[4]),
-        volume: Number(row[5]),
-      });
-    }
-  }
-  dedup.sort((a, b) => a.time - b.time);
-
-  // Drop currently-forming live candle so every simulated bar is closed
-  const candles = dedup.length > 1 ? dedup.slice(0, -1) : dedup;
-  klineCache.set(cacheKey, { at: Date.now(), candles });
-  return candles;
-}
-
 // --- Strictly Causal Indicator Arrays ---
 
 function precomputeIndicators(candles) {
@@ -861,18 +795,17 @@ export async function runBacktestComparison({
   allowShorts = true,
   riskPerTradePct = 1.0,
 } = {}) {
-  if (!['GC_FUTURES', 'PAXG_PROXY'].includes(market)) throw new Error('Unsupported backtest market');
+  if (market !== 'GC_FUTURES') throw new Error('Unsupported backtest market');
   if (!INTERVAL_MS[interval]) throw new Error('Unsupported backtest interval');
-  const isFutures = market === 'GC_FUTURES';
-  const normAsset = isFutures ? 'GC=F' : 'PAXGUSDT';
+  const normAsset = 'GC=F';
   const normInterval = interval;
   const resolvedFee =
     typeof feePctRoundTrip === 'number' && !Number.isNaN(feePctRoundTrip)
       ? Math.max(0, Math.min(0.5, feePctRoundTrip))
       : 0.03;
 
-  const futuresHistory = isFutures ? await fetchHistoricalFuturesCandles(normInterval, bars) : null;
-  const candles = futuresHistory ? futuresHistory.candles : await fetchHistoricalCandles(normAsset, normInterval, bars);
+  const futuresHistory=await fetchHistoricalFuturesCandles(normInterval,bars);
+  const candles=futuresHistory.candles;
   if (!candles || candles.length < 240) {
     throw new Error(`Insufficient historical candles for ${normAsset} (${normInterval}).`);
   }
@@ -950,10 +883,10 @@ export async function runBacktestComparison({
   return {
     asset: normAsset,
     market,
-    symbolLabel: isFutures ? 'COMEX Gold Futures (GC=F)' : 'PAXGUSDT gold proxy',
-    dataSource: isFutures ? 'Yahoo Finance COMEX GC=F rolling futures OHLCV (public research feed)' : 'Binance PAXGUSDT Historical OHLCV (Gold Proxy)',
-    historyQuality: futuresHistory?.quality ?? null,
-    historyNote: isFutures ? 'Rolling GC=F, not a fixed-expiry GC/MGC contract. Roll gaps, missing/session-short bars and delayed data may affect results; 4H uses UTC buckets of completed hourly bars. Research sizing is fractional, not integer futures contracts.' : 'PAXGUSDT is a 24/7 gold proxy, not COMEX futures or broker XAUUSD.',
+    symbolLabel: 'COMEX Gold Futures (GC=F)',
+    dataSource: 'Yahoo Finance COMEX GC=F rolling futures OHLCV (public research feed)',
+    historyQuality: futuresHistory.quality,
+    historyNote: 'Rolling GC=F, not a fixed-expiry GC/MGC contract. Roll gaps, missing/session-short bars and delayed data may affect results; 4H uses UTC buckets of completed hourly bars. Research sizing is fractional, not integer futures contracts.',
     interval: normInterval,
     totalBarsFetched: candles.length,
     barsTested: candles.length - startIdx,

@@ -1,12 +1,6 @@
 {
-  "requestFramePermissions": [
-    "camera",
-    "microphone",
-    "display-capture"
-  ],
-  "name": "Ai commander",
+  "requestFramePermissions": [],
+  "name": "Aurum Gold Desk",
   "description": "COMEX GC=F futures research desk featuring historical backtesting, delayed market analysis, macro monitor, GC/MGC risk estimates, and trade journal.",
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }

@@ -62,6 +62,7 @@ import {
 type SignalsTab = 'DISPATCH' | 'PRE_TRADE' | 'FUTURES' | 'NEWS' | 'TIMESFM' | 'FACTORS';
 
 interface SignalsViewProps {
+  visible: boolean;
   notifications: NotificationCenterState;
   onOpenFeed: () => void;
   alertLog: SignalAlertEntry[];
@@ -128,6 +129,7 @@ function fmtPrice(value: number) {
 }
 
 const SignalsView: React.FC<SignalsViewProps> = ({
+  visible,
   notifications,
   onOpenFeed,
   alertLog,
@@ -161,19 +163,6 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   const [showMessagePreview, setShowMessagePreview] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<SignalsTab>('DISPATCH');
   const [newsSummary, setNewsSummary] = useState<NewsAlertsSummary | null>(null);
-  const [futuresSummary, setFuturesSummary] = useState<{
-    price: number;
-    verdict: SignalVerdict;
-    score: number;
-    basisUsd: number | null;
-    ntConnected: boolean;
-  } | null>(null);
-  const [timesFmSummary, setTimesFmSummary] = useState<{
-    bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
-    expectedMovePct: number;
-    interval: string;
-  } | null>(null);
-
   // The full scanner snapshot is shared by the UI and dispatch evaluator.
   const formulaState = useRef<Record<string, string>>({});
   const watchState = useRef('NONE');
@@ -785,7 +774,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
       {/* Tab 2: One-Screen Pre-Trade Checklist, Signal & NinjaTrader MGC/GC Sizing */}
       <div id="desk-panel-PRE_TRADE" role="tabpanel" aria-labelledby="desk-tab-PRE_TRADE" className={activeTab === 'PRE_TRADE' ? 'work-panel space-y-4' : 'hidden'}>
-        {activeTab === 'PRE_TRADE' && (
+        {visible && activeTab === 'PRE_TRADE' && (
           <PreTradeDeskPanel
             liveSignal={liveSignal}
             formulaResult={formulaResult}
@@ -799,13 +788,14 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
       {/* Tab 3: Live COMEX Gold Futures & NinjaTrader MCP Stream */}
       <div id="desk-panel-FUTURES" role="tabpanel" aria-labelledby="desk-tab-FUTURES" className={activeTab === 'FUTURES' ? 'work-panel space-y-4 sm:space-y-6' : 'hidden'}>
-        <FuturesDecisionPanel
+        {visible && activeTab === 'FUTURES' && <FuturesDecisionPanel
+          scanner={scanner} scannerLoading={isLoading || isRefreshing} scannerError={error}
+          onRefreshScanner={()=>void refreshAll(activeAsset,selectedInterval)}
           selectedInterval={selectedInterval}
           onSelectInterval={setSelectedInterval}
           onSendFuturesToCalculator={() => setActiveTab('PRE_TRADE')}
           onOpenChart={onOpenChart}
-          onSummaryChange={setFuturesSummary}
-        />
+        />}
       </div>
 
       {/* Tab 3: Live Gold News Alerts (kept mounted so 2m polling & audio chimes stay active) */}
@@ -821,12 +811,9 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
       {/* Tab 3: TimesFM 2.5 Foundation-Model Forecast (Boyapati13/timesfm) */}
       <div id="desk-panel-TIMESFM" role="tabpanel" aria-labelledby="desk-tab-TIMESFM" className={activeTab === 'TIMESFM' ? 'work-panel space-y-4 sm:space-y-6' : 'hidden'}>
-        <TimesFmPanel
-          liveSignal={liveSignal}
-          onSummaryChange={setTimesFmSummary}
-        />
+        {visible && activeTab === 'TIMESFM' && <><TimesFmPanel liveSignal={liveSignal}/>
         <TimesFmAuditPanel />
-        <TimesFmBacktestSection />
+        <TimesFmBacktestSection /></>}
       </div>
 
       {/* Tab 4: Factor Breakdown & Alert Log */}
