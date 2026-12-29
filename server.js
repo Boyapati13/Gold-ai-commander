@@ -32,6 +32,9 @@ import {
 } from './research/ninjatrader-oauth.js';
 import { readMassiveConfig, authorizedMassiveFeed, createMassiveFeed } from './research/massive-futures.js';
 import { readTauricConfig, authorizedTauric, createTauricResearch } from './research/tauric-research.js';
+import { buildGoldIntelligence } from './research/gold-intelligence.js';
+import { readTradingAgentsReport } from './research/tradingagents-report.js';
+import { startTauricCapture } from './research/tauric-capture.js';
 import { validForecast, forecastFresh } from './utils/timesfmValidation.js';
 import { computeLiveGoldEventReactions } from './research/event-reactions.js';
 
@@ -88,6 +91,11 @@ app.get('/api/market-feed', allowMarketFeedOrigin, async (req, res) => {
 // Private research only; neither Tauric nor its forecasts are broker quotes.
 const tauricConfig = readTauricConfig();
 const tauricResearch = tauricConfig ? createTauricResearch(tauricConfig) : null;
+let tauricCapture=null;
+if(tauricResearch && process.env.TAURIC_CAPTURE_DIRECTORY) {
+  try { tauricCapture=startTauricCapture(tauricResearch,process.env.TAURIC_CAPTURE_DIRECTORY); }
+  catch { /* Invalid private storage is not exposed as backend details. */ }
+}
 function tauricOrigin(req, res, next) {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Vary', 'Origin');
@@ -107,7 +115,7 @@ app.get('/api/research/tauric',tauricOrigin,async(req,res)=>{
   const interval=req.query.interval||'15m';
   if(!['15m','1h'].includes(interval))return res.status(400).json({status:'invalid-interval'});
   try {
-    const research=await tauricResearch(interval);
+    const [research,calendar]=await Promise.all([tauricResearch(interval),fetchEconomicCalendar().catch(()=>null)]);
     // Optional private Python worker output, never a public feed and never trade-eligible.
     let forecast=null;
     if(process.env.TAURIC_FORECAST_FILE && research.bars.length) {
@@ -122,7 +130,9 @@ app.get('/api/research/tauric',tauricOrigin,async(req,res)=>{
         }
       } catch { /* Missing, old, mismatched or invalid research output is withheld. */ }
     }
-    return res.json({...research,forecast});
+    const intelligence=buildGoldIntelligence(research,forecast,calendar);
+    const agentReport=await readTradingAgentsReport(process.env.TAURIC_AGENT_REPORT_FILE);
+    return res.json({...research,forecast,intelligence,agentReport,capture:tauricCapture?.getStatus()??{status:'not-activated',lastCapture:null,features:0}});
   } catch {return res.status(502).json({status:'unavailable'});}
 });
 

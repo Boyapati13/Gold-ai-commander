@@ -4,8 +4,8 @@ import json, os, re, time, urllib.parse, urllib.request
 from datetime import datetime
 from comex_history import aggregate_four_hours, positive
 
-ROOT=re.compile(r'^(?:[A-Z0-9]{4}:)?GC$')
-KEY=re.compile(r'^future:[A-Z0-9]{4}:GC/continuous$')
+ROOT=re.compile(r'^(?:XCEC:)?GC$')
+KEY=re.compile(r'^future:XCEC:GC/continuous$')
 CONTRACT=re.compile(r'^GC[FGHJKMNQUVXZ]\d{1,4}$')
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -27,13 +27,15 @@ def parse_history(payload,interval,now_ms,expected_key=None):
         if not isinstance(r,dict):continue
         start=timestamp(r.get('started_at') or r.get('start'));contract=r.get('contract')
         if start is None or start%duration or start+duration>now_ms or r.get('status')!='settled' or not isinstance(contract,str) or not CONTRACT.fullmatch(contract) or any(k in r.get('field_states',{}) for k in ('open','high','low','close','contract')):continue
+        explicit_end=r.get('ended_at') or r.get('end')
+        if explicit_end is not None and timestamp(explicit_end)!=start+duration:continue
         o,h,l,c=[r.get(k) for k in ('open','high','low','close')]
         if not all(positive(n) for n in (o,h,l,c)) or not l<=min(o,c)<=max(o,c)<=h:continue
         rows.append(dict(start=start,end=start+duration,open=o,high=h,low=l,close=c,contract=contract))
     return key,rows
 
 def fetch_tauric_bars(interval,limit):
-    api_key=os.environ.get('TAURIC_API_KEY');root=os.environ.get('TAURIC_GOLD_ROOT','GC')
+    api_key=os.environ.get('TAURIC_API_KEY');root=os.environ.get('TAURIC_GOLD_ROOT','XCEC:GC')
     if not api_key or not ROOT.fullmatch(root):raise RuntimeError('Private Tauric research is not configured')
     native='1h' if interval=='4h' else interval
     if native not in ('15m','1h'):raise ValueError('Unsupported timeframe')

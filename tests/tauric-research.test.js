@@ -44,3 +44,19 @@ test('wrong gold source fails closed without fallback',async()=>{
  let calls=0;const bad=createTauricResearch(cfg,{clock:()=>now,fetcher:async()=>{calls++;return ok({...quote,instrument:{...instrument,key:'crypto:BTC-USDT'}});}});
  await assert.rejects(()=>bad('15m'));await assert.rejects(()=>bad('15m'));assert.equal(calls,1);
 });
+
+test('current API market views and wrapped semantic search articles normalize correctly',async()=>{
+ const provider=createTauricResearch(cfg,{clock:()=>now,fetcher:async(url)=>{
+  if(url.pathname.endsWith('/quote'))return ok(quote);
+  if(url.pathname.endsWith('/history'))return ok(history([bar(t)]));
+  if(url.pathname.endsWith('/cross-asset'))return ok({data:[{...quote,instrument:{key:'series:some_dxy',name:'US Dollar Index',currency:null},label:'US Dollar Index'}]});
+  if(url.pathname.endsWith('/positioning'))return ok({data:[]});
+  if(url.pathname.endsWith('/search')){assert.ok(url.searchParams.get('start'));return ok({data:[{score:.8,article:{id:'wrapped',title:'Gold research',publisher:'Fixture',url:'https://example.com/wrapped',available_at:new Date(now-60e3).toISOString()}},{article:{id:'future',title:'Future article',url:'https://example.com/future',available_at:new Date(now+60e3).toISOString()}}]});}
+  throw Error('unexpected path');
+ }});
+ const result=await provider('15m');assert.equal(result.context.length,1);assert.equal(result.context[0].gaugeLabel,'US Dollar Index');assert.equal(result.news.length,1);assert.equal(result.news[0].id,'wrapped');assert.equal(result.executionEligible,false);
+});
+test('wrong COMEX venue and truncated bar rejected',()=>{
+ assert.throws(()=>normalizeTauricQuote({...quote,instrument:{...instrument,key:'future:XNYM:GC/continuous'}},now,true));
+ assert.throws(()=>normalizeTauricHistory(history([bar(t,'GCG7',{ended_at:new Date(t+step-60000).toISOString()})]),'15m',now,instrument.key));
+});

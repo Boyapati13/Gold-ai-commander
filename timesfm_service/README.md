@@ -16,7 +16,7 @@ Public forecasts and tests share 512 completed bars of context and 4/6/6 trading
 
 ## Private Tauric data and continuous forecasting
 
-Set `TAURIC_API_KEY` from your authorized account in your local private environment (never in source files or a public workflow); optional `TAURIC_GOLD_ROOT` defaults to `GC`. Direct futures history calls validate the canonical GC identity, finalized bar status, OHLC, exact contract and time. Only the latest same-contract segment is used. It may have insufficient bars, in which case forecasting fails rather than falling back or fabricating a price.
+Set `TAURIC_API_KEY` from your authorized account in your local private environment (never in source files or a public workflow); optional `TAURIC_GOLD_ROOT` defaults to `XCEC:GC`. Direct futures history calls validate the canonical GC identity, finalized bar status, OHLC, exact contract and time. Only the latest same-contract segment is used. It may have insufficient bars, in which case forecasting fails rather than falling back or fabricating a price.
 
 Run the worker on the private machine serving Aurum. Output must be outside the repository in a restricted directory, and Node's `TAURIC_FORECAST_FILE` must point to it; use the same OS account or a carefully restricted permission arrangement. Example (after environment setup):
 
@@ -75,3 +75,66 @@ width and interval score. Lower interval score is better; positive score skill
 means lower score than the empirical benchmark. Gate diagnostics count the
 windows excluded by insufficient move, uncertainty, or both. The fixed candidate
 policy remains unchanged, and no-trade reports do not establish profitability.
+
+
+### Build a past-only private challenger dataset
+
+After configuring the authenticated Tauric server and
+`TAURIC_CAPTURE_DIRECTORY` (see main README), its collector creates
+`snapshot-YYYY-MM-DD.jsonl` files in a private directory. Capture time indicates
+when the application actually received the observation, not the timestamp
+of the original quote or publication. Dollar, Treasury yields, VIX, optional
+silver/oil, CFTC net and bounded recent-news search counts can be candidates.
+A bounded search count is not total news volume or sentiment. Each feature has
+a source time, canonical identity and age. Alignment selects past snapshots
+by bar cutoff, never tomorrow's data. Previous reference values may be carried
+only within explicit age limits (72 hours for market context, 14 days for
+weekly positioning, 45 minutes for search counts; capture age at most 45
+minutes). Age channels are included; this is not a live-pricing strategy.
+
+Run a private, non-commercial and non-production evaluation using the exact
+same completed gold windows for both checkpoints, and TimesFM 3.0 with and
+without covariates. The archive must contain enough complete, consecutive
+trading-bar input rows; a partial archive fails closed. It takes actual time
+to gather them, and gaps/contract rolls can delay readiness.
+
+```bash
+python timesfm_service/compare_models.py --ack-non-commercial-research \
+  --source tauric --interval 15m --windows 60 --context 512 \
+  --evidence-directory "$HOME/.aurum/evidence" \
+  --features usd_index,us10y_yield,vix \
+  --output "$HOME/.aurum/challenger.json"
+```
+
+The previous CSV option is also supported. The three-model comparison and
+archive aligner are tested against deterministic fixtures; actual 3.0 inference
+requires the licensed research weights and an appropriate private environment.
+Historical gold bars retrieved later do not prove availability at historical
+bar close; prospective auditing and actual receipt times remain necessary.
+No upgrade to the production direction policy is automatic.
+
+### Authorized managed TimesFM 3.0 (optional, metered)
+
+For a production-permitted model path, `managed_timesfm3.py` prepares one
+private research forecast via Google's documented BigQuery `AI.FORECAST`
+multivariate interface. It uses past-only covariates in a parameterized query,
+a synthetic trading-bar index rather than fictional market timestamps,
+and validates the returned point estimate and 80% interval as a separate
+schema. It is never invoked by GitHub Actions or the app.
+
+Only after verifying your Tauric subscription permits sending those market
+observations to Google, configuring your own BigQuery project and ADC, and
+authorizing charges, install `google-cloud-bigquery` and explicitly run:
+
+```bash
+python timesfm_service/managed_timesfm3.py --project YOUR_PROJECT_ID \
+  --location EU --interval 15m --context 512 \
+  --evidence-directory "$HOME/.aurum/evidence" \
+  --output "$HOME/.aurum/managed-forecast.json" \
+  --ack-billing --ack-authorized-data-transfer
+```
+
+The script performs one model query, caps standard compute bytes (not model
+token charges), times out, and never enables billing itself. No cloud
+service connection or paid inference has been verified here. The managed model
+result is not used as a trade alert, and must be independently validated.

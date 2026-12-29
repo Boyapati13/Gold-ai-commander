@@ -199,8 +199,59 @@ Aurum can use the Tauric REST API as an **independent private research provider*
 **Private setup (no Google billing or NinjaTrader sign-in is required for Tauric research):**
 
 1. Create your own Tauric account and obtain the authorized API credential in its account settings. Confirm applicable data terms and coverage. Keep the provider key in the Node server's secret environment, never the APK, browser, GitHub public branch, or client logs.
-2. Configure server environment: `TAURIC_RESEARCH_ENABLED=true`, `TAURIC_API_KEY`, `TAURIC_ACCESS_TOKEN` (a separate high-entropy private passcode; generate with `openssl rand -hex 32`), and optionally `TAURIC_GOLD_ROOT=GC` (use a venue-qualified root from instrument discovery if required). `TAURIC_APP_ORIGIN` may be set to one exact trusted HTTPS app origin for cross-origin access; default same-origin. A configured private feed makes Node bind to loopback by default; private HTTPS reverse proxy for remote access. No public raw data redistribution.
+2. Configure server environment: `TAURIC_RESEARCH_ENABLED=true`, `TAURIC_API_KEY`, `TAURIC_ACCESS_TOKEN` (a separate high-entropy private passcode; generate with `openssl rand -hex 32`), and optionally `TAURIC_GOLD_ROOT=XCEC:GC` (use a venue-qualified root from instrument discovery if required). `TAURIC_APP_ORIGIN` may be set to one exact trusted HTTPS app origin for cross-origin access; default same-origin. A configured private feed makes Node bind to loopback by default; private HTTPS reverse proxy for remote access. No public raw data redistribution.
 3. Run `npm run build && npm start`. In **Gold futures → Tauric research → Private research connection**, enter your private app connection address and private access passcode, not your Tauric key. The passcode stays in tab/session memory only. Research polling is every five minutes, with shared server caching, provider time and explicit partial-failure states.
 4. Optionally install the pinned TimesFM 2.5 Python worker (`timesfm_service/requirements.txt`) and run it using the same authorized server environment and a private output file outside the Git repository. Set `TAURIC_FORECAST_FILE` to that file in the Node server environment. The model stays warm and updates at most every 15 minutes; the desk displays a private forecast only if the identity, contract, most recent finalized candle, price and freshness match. No forecasts drive trade execution or confirmed alerts. See the [TimesFM setup](timesfm_service/README.md).
 
 TimesFM 2.5 now uses 512 context bars and shared 15m/1h/4h horizons of 4/6/6 completed trading bars. The volatility and range-aware bias is an **unvalidated research hypothesis**, not a proven improvement. The backtest uses next-bar open entries, non-overlapping windows, a fixed round-trip cost assumption, last-close and momentum baselines and reports uncertainty coverage; it cannot represent real latency, spread, intrabar drawdown or prop-account rules. Old reports are labeled as previous methodology until a new workflow report is available. TimesFM 3.0 has a separate, opt-in offline comparison tool only, with distinct quantile schema and optional point-in-time historical covariates. Its downloadable weights must not be used in production or revenue-generating decisions under [Google's model license](https://huggingface.co/google/timesfm-3.0-pytorch/blob/main/LICENSE); an authorized paid Google Cloud path is needed for production 3.0. No billing is activated by this change.
+
+
+### Gold specialist research and TimesFM 3.0 challenger
+
+The authenticated Tauric panel now includes five deterministic, source-timestamped
+specialist checks for macro, news/calendar, technical, quantitative and risk
+context. They implement the research separation used by TradingAgents without
+requiring an LLM call every time the app refreshes. They do **not** generate an
+executable trade, claim a verified live feed, or stand in for the actual
+TradingAgents CLI.
+
+The Tauric client reads API 2.x/3.x market-view arrays and nested news-search
+articles while retaining compatibility with older envelopes. Default GC root is
+venue-qualified COMEX; verify your account coverage. Optional
+`TAURIC_SILVER_ENABLED=true` requests a separate verified silver quote and may
+consume additional data allowance. No crypto or alternate instrument is used.
+
+To collect real historical covariates, create a restricted external directory
+on the private Node server (e.g. `mkdir -m 700 ~/.aurum/evidence`) and set the
+absolute path in `TAURIC_CAPTURE_DIRECTORY`. This explicitly activates a
+15-minute background collector using your authorized existing Tauric account,
+even when the app is closed, as long as the Node server is running. It shares
+the provider cache with the research screen; expect calls against your account
+allowance. Daily private JSONL files contain numeric source observations and
+actual receipt times, not credentials or headlines. Protect, retain or delete
+this archive according to your data subscription terms. No historic rows are
+fabricated, and app/APK installation alone does not start the server.
+
+For the official [TradingAgents v1.0.4](https://github.com/TauricResearch/TradingAgents/releases/tag/v1.0.4)
+research brief, install the reviewed upstream release on the private machine
+(`npm install -g @tauric/tradingagents@1.0.4`). Use a private CLI config directory,
+an authorized Tauric model ID from your account and the existing private key.
+Run one explicitly metered question; sync and automatic updates are disabled:
+
+```bash
+python research/run_tradingagents.py --ack-metered-research \
+  --model 'tauric/YOUR_AUTHORIZED_MODEL_ID' \
+  --home "$HOME/.aurum/tradingagents" \
+  --output "$HOME/.aurum/agent-report.json"
+```
+
+Set `TAURIC_AGENT_REPORT_FILE` on the Node server to the absolute report path.
+The app displays only a recent validated-envelope, unverified AI brief inside
+the authenticated panel. It is not parsed into signals. This command is never
+run by a browser, public workflow or automated schedule; provider charges may apply.
+The package, account login and upstream query have not been verified without
+your credentials. The separate deterministic checks work with data access alone.
+
+TimesFM 3.0 offline and official BigQuery managed research setup:
+see [TimesFM research guide](timesfm_service/README.md).
+No cloud billing is enabled automatically.
