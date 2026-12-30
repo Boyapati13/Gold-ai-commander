@@ -5,53 +5,53 @@
   "model": "google/timesfm-2.5-200m-pytorch",
   "policyVersion": "volatility-band-v1",
   "executionEligible": false,
-  "updatedAt": "2026-12-30T04:44:15.475000+00:00",
+  "updatedAt": "2026-12-30T12:22:48.402000+00:00",
   "retentionPerTimeframe": 300,
   "timeframes": {
     "15m": {
-      "records": 8,
+      "records": 9,
       "pending": 0,
       "excluded": 6,
-      "resolved": 2,
-      "scored": 2,
+      "resolved": 3,
+      "scored": 3,
       "overlapping": 0,
-      "directionalSamples": 2,
-      "maeUsd": 2.05,
-      "naiveMaeUsd": 2.45,
-      "maeSkillVsLastClosePct": 16.33,
-      "coveragePct": 100,
-      "meanIntervalScore": 21.9,
+      "directionalSamples": 3,
+      "maeUsd": 5.547,
+      "naiveMaeUsd": 5.867,
+      "maeSkillVsLastClosePct": 5.45,
+      "coveragePct": 66.7,
+      "meanIntervalScore": 33.79,
       "directionalHitRatePct": 100
     },
     "1h": {
-      "records": 6,
-      "pending": 1,
+      "records": 7,
+      "pending": 0,
       "excluded": 2,
-      "resolved": 3,
-      "scored": 2,
-      "overlapping": 1,
-      "directionalSamples": 2,
-      "maeUsd": 14.145,
-      "naiveMaeUsd": 14.7,
-      "maeSkillVsLastClosePct": 3.78,
+      "resolved": 5,
+      "scored": 3,
+      "overlapping": 2,
+      "directionalSamples": 3,
+      "maeUsd": 10.52,
+      "naiveMaeUsd": 10.0,
+      "maeSkillVsLastClosePct": -5.2,
       "coveragePct": 100,
-      "meanIntervalScore": 62.23,
-      "directionalHitRatePct": 50.0
+      "meanIntervalScore": 56.987,
+      "directionalHitRatePct": 33.3
     },
     "4h": {
-      "records": 4,
+      "records": 5,
       "pending": 3,
       "excluded": 1,
-      "resolved": 0,
-      "scored": 0,
+      "resolved": 1,
+      "scored": 1,
       "overlapping": 0,
-      "directionalSamples": 0,
-      "maeUsd": null,
-      "naiveMaeUsd": null,
-      "maeSkillVsLastClosePct": null,
-      "coveragePct": null,
-      "meanIntervalScore": null,
-      "directionalHitRatePct": null
+      "directionalSamples": 1,
+      "maeUsd": 72.63,
+      "naiveMaeUsd": 80.9,
+      "maeSkillVsLastClosePct": 10.22,
+      "coveragePct": 100,
+      "meanIntervalScore": 156.62,
+      "directionalHitRatePct": 100
     }
   },
   "records": {
@@ -163,6 +163,21 @@
         "firstFutureClose": "2026-12-30T00:00:00+00:00",
         "targetTime": "2026-12-30T00:45:00+00:00",
         "actual": 3555.8
+      },
+      {
+        "id": "15m:1798605000000",
+        "origin": "2026-12-30T04:30:00+00:00",
+        "publishedAt": "2026-12-30T04:44:19.999000+00:00",
+        "forecastCommit": "1690a739021c5382ce878d91867f340504f3e790",
+        "horizonBars": 4,
+        "anchor": 3559.0,
+        "q10": 3551.39,
+        "q50": 3559.16,
+        "q90": 3567.56,
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-30T04:45:00+00:00",
+        "targetTime": "2026-12-30T05:30:00+00:00",
+        "actual": 3571.7
       }
     ],
     "1h": [
@@ -247,7 +262,25 @@
         "q10": 3529.83,
         "q50": 3556.41,
         "q90": 3585.09,
-        "status": "PENDING"
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-30T00:00:00+00:00",
+        "targetTime": "2026-12-30T05:00:00+00:00",
+        "actual": 3565.6
+      },
+      {
+        "id": "1h:1798603200000",
+        "origin": "2026-12-30T04:00:00+00:00",
+        "publishedAt": "2026-12-30T04:44:19.999000+00:00",
+        "forecastCommit": "1690a739021c5382ce878d91867f340504f3e790",
+        "horizonBars": 6,
+        "anchor": 3560.3,
+        "q10": 3540.54,
+        "q50": 3562.97,
+        "q90": 3587.04,
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-30T05:00:00+00:00",
+        "targetTime": "2026-12-30T10:00:00+00:00",
+        "actual": 3559.7
       }
     ],
     "4h": [
@@ -274,7 +307,10 @@
         "q10": 3540.13,
         "q50": 3616.93,
         "q90": 3696.75,
-        "status": "PENDING"
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-29T12:00:00+00:00",
+        "targetTime": "2026-12-30T12:00:00+00:00",
+        "actual": 3544.3
       },
       {
         "id": "4h:1798560000000",
@@ -298,6 +334,18 @@
         "q10": 3453.15,
         "q50": 3546.2,
         "q90": 3641.7,
+        "status": "PENDING"
+      },
+      {
+        "id": "4h:1798603200000",
+        "origin": "2026-12-30T04:00:00+00:00",
+        "publishedAt": "2026-12-30T04:44:19.999000+00:00",
+        "forecastCommit": "1690a739021c5382ce878d91867f340504f3e790",
+        "horizonBars": 6,
+        "anchor": 3560.3,
+        "q10": 3473.54,
+        "q50": 3555.87,
+        "q90": 3641.44,
         "status": "PENDING"
       }
     ]
