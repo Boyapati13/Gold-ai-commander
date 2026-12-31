@@ -5,13 +5,13 @@
   "model": "google/timesfm-2.5-200m-pytorch",
   "policyVersion": "volatility-band-v1",
   "executionEligible": false,
-  "updatedAt": "2026-12-31T00:47:47.562000+00:00",
+  "updatedAt": "2026-12-31T07:30:27.858000+00:00",
   "retentionPerTimeframe": 300,
   "timeframes": {
     "15m": {
-      "records": 11,
+      "records": 12,
       "pending": 0,
-      "excluded": 8,
+      "excluded": 9,
       "resolved": 3,
       "scored": 3,
       "overlapping": 0,
@@ -24,27 +24,27 @@
       "directionalHitRatePct": 100
     },
     "1h": {
-      "records": 9,
-      "pending": 1,
+      "records": 10,
+      "pending": 0,
       "excluded": 2,
-      "resolved": 6,
-      "scored": 4,
-      "overlapping": 2,
-      "directionalSamples": 4,
-      "maeUsd": 11.268,
-      "naiveMaeUsd": 11.65,
-      "maeSkillVsLastClosePct": 3.28,
+      "resolved": 8,
+      "scored": 5,
+      "overlapping": 3,
+      "directionalSamples": 5,
+      "maeUsd": 10.27,
+      "naiveMaeUsd": 10.24,
+      "maeSkillVsLastClosePct": -0.29,
       "coveragePct": 100,
-      "meanIntervalScore": 57.992,
-      "directionalHitRatePct": 50.0
+      "meanIntervalScore": 56.88,
+      "directionalHitRatePct": 40.0
     },
     "4h": {
-      "records": 7,
-      "pending": 4,
-      "excluded": 1,
-      "resolved": 2,
+      "records": 8,
+      "pending": 3,
+      "excluded": 2,
+      "resolved": 3,
       "scored": 1,
-      "overlapping": 1,
+      "overlapping": 2,
       "directionalSamples": 1,
       "maeUsd": 72.63,
       "naiveMaeUsd": 80.9,
@@ -204,6 +204,19 @@
         "q90": 3547.83,
         "status": "EXCLUDED",
         "reason": "late-publication"
+      },
+      {
+        "id": "15m:1798675200000",
+        "origin": "2026-12-31T00:00:00+00:00",
+        "publishedAt": "2026-12-31T00:47:53.999000+00:00",
+        "forecastCommit": "31f44dad3249bb2f7362ca6edc8f4305d7bdb92f",
+        "horizonBars": 4,
+        "anchor": 3531.5,
+        "q10": 3521.28,
+        "q50": 3530.96,
+        "q90": 3542.15,
+        "status": "EXCLUDED",
+        "reason": "late-publication"
       }
     ],
     "1h": [
@@ -333,7 +346,25 @@
         "q10": 3509.31,
         "q50": 3535.12,
         "q90": 3561.74,
-        "status": "PENDING"
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-30T20:00:00+00:00",
+        "targetTime": "2026-12-31T02:00:00+00:00",
+        "actual": 3541.4
+      },
+      {
+        "id": "1h:1798675200000",
+        "origin": "2026-12-31T00:00:00+00:00",
+        "publishedAt": "2026-12-31T00:47:53.999000+00:00",
+        "forecastCommit": "31f44dad3249bb2f7362ca6edc8f4305d7bdb92f",
+        "horizonBars": 6,
+        "anchor": 3531.5,
+        "q10": 3511.0,
+        "q50": 3531.49,
+        "q90": 3552.97,
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-31T01:00:00+00:00",
+        "targetTime": "2026-12-31T06:00:00+00:00",
+        "actual": 3580.4
       }
     ],
     "4h": [
@@ -390,7 +421,10 @@
         "q10": 3453.15,
         "q50": 3546.2,
         "q90": 3641.7,
-        "status": "PENDING"
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-30T04:00:00+00:00",
+        "targetTime": "2026-12-31T04:00:00+00:00",
+        "actual": 3581.7
       },
       {
         "id": "4h:1798603200000",
@@ -426,6 +460,19 @@
         "q10": 3470.55,
         "q50": 3542.98,
         "q90": 3616.2,
+        "status": "EXCLUDED",
+        "reason": "anchor-revised"
+      },
+      {
+        "id": "4h:1798660800000",
+        "origin": "2026-12-30T20:00:00+00:00",
+        "publishedAt": "2026-12-31T00:47:53.999000+00:00",
+        "forecastCommit": "31f44dad3249bb2f7362ca6edc8f4305d7bdb92f",
+        "horizonBars": 6,
+        "anchor": 3531.9,
+        "q10": 3443.63,
+        "q50": 3521.54,
+        "q90": 3595.58,
         "status": "PENDING"
       }
     ]
