@@ -5,13 +5,13 @@
   "model": "google/timesfm-2.5-200m-pytorch",
   "policyVersion": "volatility-band-v1",
   "executionEligible": false,
-  "updatedAt": "2026-12-30T19:57:40.148000+00:00",
+  "updatedAt": "2026-12-31T00:47:47.562000+00:00",
   "retentionPerTimeframe": 300,
   "timeframes": {
     "15m": {
-      "records": 10,
+      "records": 11,
       "pending": 0,
-      "excluded": 7,
+      "excluded": 8,
       "resolved": 3,
       "scored": 3,
       "overlapping": 0,
@@ -24,8 +24,8 @@
       "directionalHitRatePct": 100
     },
     "1h": {
-      "records": 8,
-      "pending": 0,
+      "records": 9,
+      "pending": 1,
       "excluded": 2,
       "resolved": 6,
       "scored": 4,
@@ -39,12 +39,12 @@
       "directionalHitRatePct": 50.0
     },
     "4h": {
-      "records": 6,
+      "records": 7,
       "pending": 4,
       "excluded": 1,
-      "resolved": 1,
+      "resolved": 2,
       "scored": 1,
-      "overlapping": 0,
+      "overlapping": 1,
       "directionalSamples": 1,
       "maeUsd": 72.63,
       "naiveMaeUsd": 80.9,
@@ -191,6 +191,19 @@
         "q90": 3550.65,
         "status": "EXCLUDED",
         "reason": "late-publication"
+      },
+      {
+        "id": "15m:1798657200000",
+        "origin": "2026-12-30T19:00:00+00:00",
+        "publishedAt": "2026-12-30T19:57:44.999000+00:00",
+        "forecastCommit": "cd6dec1ef171b6bd3af14a1af136de75dfcfd099",
+        "horizonBars": 4,
+        "anchor": 3536.8,
+        "q10": 3527.09,
+        "q50": 3537.8,
+        "q90": 3547.83,
+        "status": "EXCLUDED",
+        "reason": "late-publication"
       }
     ],
     "1h": [
@@ -309,6 +322,18 @@
         "firstFutureClose": "2026-12-30T13:00:00+00:00",
         "targetTime": "2026-12-30T18:00:00+00:00",
         "actual": 3527.7
+      },
+      {
+        "id": "1h:1798657200000",
+        "origin": "2026-12-30T19:00:00+00:00",
+        "publishedAt": "2026-12-30T19:57:44.999000+00:00",
+        "forecastCommit": "cd6dec1ef171b6bd3af14a1af136de75dfcfd099",
+        "horizonBars": 6,
+        "anchor": 3536.8,
+        "q10": 3509.31,
+        "q50": 3535.12,
+        "q90": 3561.74,
+        "status": "PENDING"
       }
     ],
     "4h": [
@@ -350,7 +375,10 @@
         "q10": 3475.86,
         "q50": 3563.21,
         "q90": 3655.61,
-        "status": "PENDING"
+        "status": "RESOLVED",
+        "firstFutureClose": "2026-12-29T20:00:00+00:00",
+        "targetTime": "2026-12-30T20:00:00+00:00",
+        "actual": 3531.9
       },
       {
         "id": "4h:1798574400000",
@@ -386,6 +414,18 @@
         "q10": 3447.3,
         "q50": 3533.46,
         "q90": 3614.77,
+        "status": "PENDING"
+      },
+      {
+        "id": "4h:1798646400000",
+        "origin": "2026-12-30T16:00:00+00:00",
+        "publishedAt": "2026-12-30T19:57:44.999000+00:00",
+        "forecastCommit": "cd6dec1ef171b6bd3af14a1af136de75dfcfd099",
+        "horizonBars": 6,
+        "anchor": 3548.8,
+        "q10": 3470.55,
+        "q50": 3542.98,
+        "q90": 3616.2,
         "status": "PENDING"
       }
     ]
