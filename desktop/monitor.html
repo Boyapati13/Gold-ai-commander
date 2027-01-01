@@ -1,0 +1,105 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sim101 | Aurum Gold Desk</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:4vw;background:#0d141b;color:#e3eaf0;font:16px/1.5 system-ui}
+header,form,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a,small,h2{color:#efc677}h1{font-size:clamp(24px,4vw,36px);margin:8px 0}h2{font-size:16px;letter-spacing:.04em}
+input,button,section{padding:14px;border:1px solid #344452;border-radius:9px;color:inherit;background:#16212c}
+input{flex:1}button{background:#efc677;color:#101722;font-weight:bold;cursor:pointer}
+section{margin:18px 0;overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:right;border-bottom:1px solid #30404e;padding:9px}td:first-child,th:first-child{text-align:left}
+p{color:#b4c3ce}strong{color:#9fe0d6}#msg{color:#ffcb88}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:16px 0}.cards>div{background:#15232f;border:1px solid #30404e;padding:14px;border-radius:10px}.cards strong{display:block;font-size:18px}.banner{border-left:4px solid #efc677}.banner p{margin:4px 0}.banner small{font-variant-numeric:tabular-nums}button{cursor:pointer}th{color:#c6d9e3}
+</style>
+<header><small>AURUM GOLD DESK &nbsp; / &nbsp; SIMULATION ONLY</small><a href="/">Market desk</a></header>
+<h1>Sim101 · MGC 02-27 + MNQ 03-27</h1>
+<section class="banner"><small id="ct"></small><h2 id="schedule"></h2><p id="detail"></p><small>Schedule only · Sign in for connection and execution status</small></section>
+<div class="cards"><div><small>MGC · Commander</small><strong>Dynamic stop · 1:2</strong></div><div><small>MNQ · STUMPY 10 · M5 + H1</small><strong>$100 stop · $200 target</strong></div></div>
+<p>Chicago time · Regular session 17:00–16:00 · Exit only from 15:34 · Flatten request 15:59 · Closed Friday afternoon through Sunday 17:00</p><form><input type=password required placeholder="Private feed passcode" aria-label="Private feed passcode"><button>View monitor</button></form>
+<p id="msg" role="status">Read-only monitor. Enter the passcode from the launcher.</p>
+<main></main>
+<p>One contract · No daily trade-count cap · $300 strategy loss budget · 2 consecutive losses pause entries. Stop the strategy with STOP-Sim101.cmd and verify Sim101 positions in NinjaTrader.</p>
+<script>
+const main=document.querySelector('main'),msg=document.querySelector('#msg');
+const fmt=x=>x==null?'—':typeof x==='number'?x.toLocaleString('en-US',{maximumFractionDigits:2}):String(x);
+function el(parent,tag,value){let n=document.createElement(tag);parent.append(n);if(value!=null)n.textContent=fmt(value);return n}
+function table(title,labels,rows){
+ const box=el(main,'section');el(box,'h2',title);const t=el(box,'table');
+ for(const [i,row] of [labels,...rows].entries()){const tr=el(t,'tr');for(const v of row)el(tr,i?'td':'th',fmt(v))}
+}
+const chicago=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hourCycle:'h23',weekday:'short',hour:'2-digit',minute:'2-digit',year:'numeric',month:'2-digit',day:'2-digit'});
+const opening=Date.parse('2027-01-03T17:00:00-06:00');
+function sessionLabel(now){
+ const c=Object.fromEntries(chicago.formatToParts(now).map(p=>[p.type,p.value])),m=60*Number(c.hour)+Number(c.minute);
+ if(now>=Date.parse('2026-12-31T16:00:00-06:00')&&now<opening)return ['New Year’s Day and weekend closure','Expected reopen Sun Jan 3 at 17:00 CT · '+Math.ceil((opening-now)/60000/60)+' hours or less'];
+ if(c.weekday==='Sat'||(c.weekday==='Sun'&&m<1020)||(c.weekday==='Fri'&&m>=960))return ['Weekend closure','Regular reopen Sunday at 17:00 CT'];
+ if(m>=960&&m<1020)return ['Daily break','Regular reopen at 17:00 CT'];
+ if(m>=959&&m<960)return ['Scheduled flatten','Verify positions in NinjaTrader'];
+ if(m>=934&&m<959)return ['Exit only','No new entries'];
+ if(now>=opening&&now<opening+7200000)return ['Reopening warm-up','Earliest checks with uninterrupted data · MGC 18:45 CT · MNQ 19:00 CT'];
+ return ['Regular trading window','Exchange holidays and feed checks still apply'];
+}
+function clock(){
+ const now=Date.now(),[title,detail]=sessionLabel(now);
+ document.querySelector('#schedule').textContent=title;
+ document.querySelector('#detail').textContent=detail;
+ document.querySelector('#ct').textContent=chicago.format(now)+' CT';
+}
+clock();setInterval(clock,10000);
+function health(s){
+ const items=[['Controller',s.armed?'Armed':'Observation only'],['Entry gate',s.allowEntry?'Evaluating setups':'Blocked'],['MGC feed',s.mgc?.feedValid?'Validated':'Waiting'],['MNQ feed',s.mnq?.feedValid?'Validated':'Waiting']];
+ const box=el(main,'div');box.className='cards';
+ for(const [k,v] of items){const tile=el(box,'div');el(tile,'small',k);el(tile,'strong',v)}
+ if(!s.allowEntry)el(main,'p',s.error||s.limit||s.barrierGate||'Check session and feed status');
+ if(s.book?.daily){const d=s.book.daily;table('Session results · closed Sim101 trades',['Trades','Net USD','Drawdown USD','Win %'],[[d.trades,d.net,d.drawdown,d.winPct]])}
+}
+let token='';
+async function render(){
+ if(!token)return;
+ try{
+ const res=await fetch('/api/sim101',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(3500)});
+ if(!res.ok)throw Error(res.status===401?'Check passcode':'Simulation service unavailable');
+ const s=await res.json();if(!s.at||Date.now()-s.at>8000)throw Error('Heartbeat expired');
+ main.replaceChildren();msg.textContent=new Date(s.at).toLocaleTimeString()+' · '+s.reason;
+ health(s);
+ const b=s.book;
+ if(s.barrierGate){
+  const pct=n=>Number.isFinite(n)?(n*100).toFixed(1)+'%':'-';
+  table('MGC triple-barrier XGBoost · Stop / target 1:2 · '+s.barrierGate,['Market','Target first','Stop first','Expiry','Net EV ($)','Entry check'],['mgc'].map(k=>{
+   const a=s[k],q=a?.barrier;
+   return [k.toUpperCase(),pct(q?.target),pct(q?.stop),pct(q?.expiry),q?.ev?.toFixed(2)??'-',a?.status??'Unavailable']
+  }));
+  el(main,'small','Model estimates for candidates that passed prior checks. Existing position and risk limits still apply.');
+ }
+ const owner=b?.active?.entry?(b.active.route==='NP'?'mnq':'mgc'):null;
+ if(owner){
+  const pos=b.active.side==='BUY'?'Long':'Short';
+  if(s[owner]?.position===pos){
+   msg.textContent=new Date(s.at).toLocaleTimeString()+' · Shared position occupied by '+s[owner].contract;
+   table('Sim101 open trade',['Contract','Route','Position','Entry','Quantity'],[[s[owner].contract,b.active.route,pos,b.active.entry,1]]);
+   el(main,'p','Check working stops and targets in NinjaTrader Orders.');
+  }
+ }
+ const rowPosition=a=>!a.position?'Unknown':a.position==='Flat'?'Flat':owner&&a===s[owner]?a.position:owner?'No strategy fill':'Verify account';
+
+ el(main,'p','Macro '+fmt(s.macro)+' · '+fmt(s.goldSource)+' · Calendar '+fmt(s.calendar)+' · One shared position · $150 planned risk · $300 daily pause · Two-loss pause');
+ if(s.strategy){
+  el(main,'strong',s.strategy+' · Gold Momentum off');
+  el(main,'p','Current risk cap $'+s.guard.riskCap+' · After a loss, wait 30 minutes and cap risk at $100 until a win or session reset.'+(s.guard.cooldownUntil?' Cooldown ends '+new Date(s.guard.cooldownUntil).toLocaleTimeString():''));
+  const z=s.lastModel;
+  el(main,'p',z?.distance!=null?'MNQ STUMPY 10 · '+new Date(z.bar).toLocaleString()+' · distance '+z.distance.toFixed(5)+' / '+z.threshold.toFixed(5)+' · H1 '+(z.aligned?'aligned':'unaligned')+' · '+(z.pass?z.side:'No match')+' · $100 / $200':'MNQ · waiting for completed M5 and H1 history');
+  if(s.monitorError||s.mgcWrite||s.mnqWrite)el(main,'strong','Check Sim101 controller file access.');
+ }
+ table('Independent Sim101 strategies',['Contract','Position','Spread','5m close CT','Recovered bars','Checks'],[s.mgc,s.mnq].filter(Boolean).map(a=>[a.contract,rowPosition(a),a.spread,a.bar?chicago.format(a.bar):'—',a.repaired,a===s.mnq&&a.status==='Awaiting matching AI data'?'Waiting for pattern':a.status]));
+ table('Forecasts · MNQ display only',['Contract','Model input as of','20m forecast','Trend label'],[s.mgc,s.mnq].filter(Boolean).map(a=>[a.contract,a.aiBar?new Date(a.aiBar).toLocaleTimeString():'Pending',a.forecast,a.vote]));
+ el(main,'p','Forecast worker · '+s.worker+' · Gold requires a matching forecast from the prior five-minute bar. MNQ uses only the frozen pattern and H1 confirmation for its signal.');
+ if(!b)return;
+ if(b.blocked&&!owner)el(main,'strong',b.blocked);
+ table('Closed fills · USD · UTC entry windows',['Period','Trades','Win %','Profit factor','Net','Max drawdown'],
+ Object.entries({Session:b.daily,Overall:b.total,...b.sessions}).map(([k,v])=>[k,v.trades,v.winPct,v.profitFactor,v.net,v.drawdown]));
+ table('Recent Sim101 trades',['Exit UTC','Route','Side','Entry','Exit','Fees','Net'],b.recent.map(r=>[new Date(r.closed).toISOString().slice(0,19),r.route,r.side,r.entry,r.exit,r.fees,r.net]));
+ el(main,'p','Fees use NinjaTrader reported commissions. Zero fees may indicate a missing commission template. Drawdown uses closed trades only.');
+ }catch(e){main.replaceChildren();msg.textContent=e.message}
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();token=e.target[0].value;e.target.reset();render()};
+setInterval(render,4000);
+</script></html>

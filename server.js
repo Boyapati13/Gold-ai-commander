@@ -1,3 +1,4 @@
+import {ledger as dualLedger} from './desktop/ledger.js';
 import crypto from 'node:crypto';
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -76,6 +77,35 @@ function allowMarketFeedOrigin(req, res, next) {
     res.setHeader('Access-Control-Allow-Headers', 'Authorization');
   }
   next();
+}
+if(desktopFeed && desktopConfig.instrument==='MGC 02-27' && process.env.AURUM_SIM101==='true'){
+  const sim=()=>{
+    const read=n=>fs.readFileSync(path.join(path.dirname(desktopConfig.file),n),'utf8');
+    const data=JSON.parse(read('sim101.dual.json'));
+    if(data.account!=='Sim101'||Math.abs(Date.now()-data.at)>8000)throw Error('Controller stale');
+    const book=dualLedger(read('sim101.log'),Date.now());
+    let worker='Pending';try{worker=read('dual-forecast.txt').slice(0,100)}catch{}
+    for(const k of ['mgc','mnq']){
+      const a=data[k];if(!a)continue;
+      try{
+        const ai=JSON.parse(read('sim101.'+k+'.ai'));
+        const [id,ts]=read('sim101.'+k+'.pulse').split('|');
+        if(ai.source==='TimesFM 3.0 + live TradingAgents ChatGPT'&&ai.id===id&&ai.contract===a.contract&&Date.now()-ts<5500&&Date.now()-ai.bar<335000){
+          Object.assign(a,{aiBar:ai.bar,forecast:ai.forecast,vote:ai.vote});
+        }else throw Error();
+      }catch{a.aiBar=a.forecast=a.vote=null;}
+      if(k==='mgc'&&!a.aiBar&&a.status==='Waiting for signal')a.status='Awaiting matching AI data';
+    }
+    const positions=[data.mgc?.position,data.mnq?.position];
+    const position=positions.find(p=>p==='Long'||p==='Short')||(positions.every(p=>p==='Flat')?'Flat':null);
+    return {...data,book,worker,position,reason:data.error||data.limit||(data.armed?'Sim101 armed, entry checks apply':'Observation only'),contract:'MGC 02-27 + MNQ 03-27',feedReady:!!position&&[data.mgc,data.mnq].every(a=>a&&/Waiting for signal|Candidate|Awaiting matching AI data/.test(a.status))};
+  };
+  app.get('/api/sim101',(req,res)=>{
+    res.set('Cache-Control','no-store');
+    if(!authorizedMassiveFeed(req.headers.authorization,desktopConfig))return res.sendStatus(401);
+    try{res.json(sim());}catch{res.status(503).json({reason:'Sim101 controller unavailable'})}
+  });
+  app.get('/sim101',(_,res)=>res.sendFile(path.resolve('desktop/monitor.html')));
 }
 app.options('/api/market-feed', allowMarketFeedOrigin, (_req, res) => res.sendStatus(204));
 app.get('/api/market-feed', allowMarketFeedOrigin, async (req, res) => {
@@ -409,4 +439,3 @@ app.listen(port, desktopConfig?'127.0.0.1':process.env.HOST || (massiveConfig ? 
   if (stopMonitor) console.log('Optional Telegram signal/news monitor enabled');
   console.log(`Aurum Gold Desk server running on port ${port}`);
 });
-

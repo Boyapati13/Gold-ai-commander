@@ -35,6 +35,21 @@ function fmt(val) {
     });
 }
 export function evaluateSignalFormula(signal, scanner, now = Date.now()) {
+    return evaluate(signal, scanner, now, null);
+}
+// Simulation has its own quote checks. Never grant execution eligibility to the public scanner.
+export function evaluateDesktopSimulation(signal, scanner, now, snapshot) {
+    if (snapshot?.mode !== 'desktop' || snapshot.ticker !== 'MGC 02-27' || snapshot.stale !== false ||
+        signal.asset !== snapshot.ticker || signal.sourceType !== 'SIM101' ||
+        !['last','bid','ask'].every(k=>{
+            const q=snapshot.quote?.[k];
+            return Number.isFinite(q?.price) && q.price>0 && now>=q.receivedAt && now-q.receivedAt<=5000;
+        })) throw Error('Fresh Sim101 desktop quotes required');
+    const {bid,ask}=snapshot.quote;
+    if(signal.quotePrice!==(signal.direction==='LONG'?ask:bid).price) throw Error('Quote mismatch');
+    return evaluate(signal,scanner,now,ask.price-bid.price);
+}
+function evaluate(signal,scanner,now,simSpread){
     const gates = [];
     const blockers = [];
     const isLong = signal.direction === 'LONG';
@@ -43,7 +58,7 @@ export function evaluateSignalFormula(signal, scanner, now = Date.now()) {
     const comex = signal.asset === 'GC=F';
     let g1Score = 20;
     let g1Status = 'PASS';
-    let g1Reading = 'Proxy & macro fresh';
+    let g1Reading = simSpread!==null?'Desktop simulation and macro fresh':'Proxy & macro fresh';
     let g1Detail = 'PAXG proxy and macro snapshots are recent; verify executable broker prices.';
     const barMs = BAR_MS[signal.intervalKey];
     const snapshotFresh = fresh(signal.updatedAt, now, SNAPSHOT_MAX_AGE) && fresh(signal.quoteObservedAt, now, SNAPSHOT_MAX_AGE) && !!barMs && fresh(signal.candleCloseAt, now, barMs + 60000);
@@ -269,15 +284,15 @@ export function evaluateSignalFormula(signal, scanner, now = Date.now()) {
     });
     const rrOk = signal.levels.rrTP2 >= 2.0;
     const gapPct = market?.proxyGapPct ?? null;
-    const gapOk = comex ? false : gapPct !== null && Number.isFinite(gapPct) && Math.abs(gapPct) <= 0.5;
+    const gapOk = simSpread!==null ? simSpread>=0 && simSpread<=0.300001 : comex ? false : gapPct !== null && Number.isFinite(gapPct) && Math.abs(gapPct) <= 0.5;
     const g7Score = (rrOk ? 3 : 0) + (gapOk ? 2 : 0);
     const g7Status = rrOk && gapOk ? 'PASS' : 'BLOCK';
     if (!gapOk || !rrOk) blockers.push(comex ? 'Executable spread and contract pricing unverified' : 'Proxy basis or risk/reward is outside the configured limit');
     const g7Reading = `TP2 ${signal.levels.rrTP2}R${gapPct !== null ? ` · Gap ${gapPct >= 0 ? '+' : ''}${gapPct.toFixed(2)}%` : ''}`;
-    const g7Detail = comex ? 'Public GC=F research has no verified executable spread.' : gapOk ? 'Risk/reward meets minimum 2.0R target and proxy basis is tight.' : gapPct === null ? 'No COMEX comparison; broker quote unverified.' : `PAXG vs COMEX GC=F gap is ${gapPct.toFixed(2)}% — verify live broker quote.`;
+    const g7Detail = simSpread!==null ? 'Simulated MGC spread limit 3 ticks' : comex ? 'Public GC=F research has no verified executable spread.' : gapOk ? 'Risk/reward meets minimum 2.0R target and proxy basis is tight.' : gapPct === null ? 'No COMEX comparison; broker quote unverified.' : `PAXG vs COMEX GC=F gap is ${gapPct.toFixed(2)}% — verify live broker quote.`;
     gates.push({
         id: 'rr',
-        name: comex ? 'R:R & Executable Spread' : 'R:R & Proxy Spread',
+        name: simSpread!==null ? 'Sim101 spread and reward' : comex ? 'R:R & Executable Spread' : 'R:R & Proxy Spread',
         score: g7Score,
         maxScore: 5,
         status: g7Status,

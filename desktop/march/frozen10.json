@@ -1,0 +1,81 @@
+{
+  "symbol": "MNQ",
+  "minutes": "5",
+  "length": "10",
+  "anchorDay": "2024-05-20",
+  "endCT": "13:25",
+  "threshold": "0.31632721613898573",
+  "trainMatches": "1993",
+  "testMatches": "1483",
+  "channels": [
+    [
+      -0.6875,
+      0.3793103448275862,
+      -0.46511627906976744,
+      -0.20930232558139536,
+      0.2826086956521739,
+      -0.4117647058823529,
+      -0.23225806451612904,
+      0.07936507936507936,
+      -0.0975609756097561,
+      0.0967741935483871
+    ],
+    [
+      -0.59375,
+      0.3793103448275862,
+      -0.46511627906976744,
+      -0.16279069767441862,
+      0.2608695652173913,
+      -0.4117647058823529,
+      -0.23225806451612904,
+      0.1111111111111111,
+      -0.08536585365853659,
+      0.06451612903225806
+    ],
+    [
+      0.03125,
+      0.0,
+      0.4418604651162791,
+      0.5813953488372093,
+      0.2608695652173913,
+      0.4117647058823529,
+      0.1032258064516129,
+      0.5238095238095238,
+      0.45121951219512196,
+      0.7096774193548387
+    ],
+    [
+      0.375,
+      0.6206896551724138,
+      0.09302325581395349,
+      0.2558139534883721,
+      0.4782608695652174,
+      0.17647058823529413,
+      0.6645161290322581,
+      0.36507936507936506,
+      0.4634146341463415,
+      0.22580645161290322
+    ]
+  ],
+  "H1": "last two completed same-session hourly highs and lows strictly rising or falling",
+  "direction": "sign of C10 minus preceding close, aligned with H1",
+  "entry": "next open + 2 adverse ticks",
+  "stop": "1 tick beyond ten-bar extreme",
+  "targetR": 2,
+  "risk": 150,
+  "contracts": 1,
+  "fees": 2,
+  "exit": "stop first except target gap; stop or cutoff 1 tick adverse; missing assumes stop; flat 15:59 CT",
+  "gold": "technical.py MGC Filtered, existing scores, no refit",
+  "riskRules": "technical.py Pooled, MGC first for ties",
+  "sha256": {
+    "pa.py": "554a5972409513d6d428372f54cf9d926b37ae09a8b3d30c24facecc8a3126f7",
+    "pa_data.py": "c924e12a8bc6f835fdb90a56f717224906307b9f0bb4edbcc2a69682e775cc63",
+    "technical.py": "c958ac5e7fcb4fb942094e357427c626a3767ce627e7f358636c0bc65539da32",
+    "dx-original-mgc.npy": "3c9b8107b624e062065d4cfd2e3b0d64d3c3a26ab56e9f039eb3bd5e76ed32a2",
+    "dx-prior-mgc.npy": "e4cff0ae8d64916e03eece0806781dd7de4c5ad59240fc8d13cbb70a29cf0921",
+    "rr-events-mgc.npy": "c8aef41c4b60aa8426c8e42938ad04bc5f58ea15f7964eb95d71d1788f8a55e8",
+    "pa-mnq.npz": "ae20d93d84fbdea95bb96efab01d46715f998cf97c9b7daae83308d75fd7b7db",
+    "pa-mgc.npz": "8779e20cea0b691d04f2913c9ac35ddfeb3f045e3876c78a4fab3592e3c8635a"
+  }
+}

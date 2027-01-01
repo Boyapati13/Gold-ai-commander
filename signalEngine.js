@@ -363,7 +363,7 @@ async function fetchYahooSnapshot(symbol) {
 }
 
 let macroInFlight = null;
-async function fetchGoldMacro() {
+export async function fetchGoldMacro() {
   const key = 'gold_macro';
   const hit = getCached(key, MACRO_TTL_MS);
   if (hit) return hit;
@@ -727,7 +727,7 @@ export function computeTechnicalConfluence(candles, cfgLabel, flowFactor = null)
   };
 }
 
-function buildMacroAssessment(extra, quotePrice, now = new Date()) {
+export function buildMacroAssessment(extra, quotePrice, now = new Date()) {
   const nowMs = now.getTime();
   const hydratedMacro = extra
     ? {
