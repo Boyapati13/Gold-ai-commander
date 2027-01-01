@@ -5,12 +5,12 @@
   "model": "google/timesfm-2.5-200m-pytorch",
   "policyVersion": "volatility-band-v1",
   "executionEligible": false,
-  "updatedAt": "2027-01-01T02:16:49.621000+00:00",
+  "updatedAt": "2027-01-01T10:23:24.787000+00:00",
   "retentionPerTimeframe": 300,
   "timeframes": {
     "15m": {
-      "records": 15,
-      "pending": 0,
+      "records": 16,
+      "pending": 1,
       "excluded": 12,
       "resolved": 3,
       "scored": 3,
@@ -256,6 +256,18 @@
         "q90": 3597.16,
         "status": "EXCLUDED",
         "reason": "anchor-revised"
+      },
+      {
+        "id": "15m:1798753500000",
+        "origin": "2026-12-31T21:45:00+00:00",
+        "publishedAt": "2027-01-01T02:16:54.999000+00:00",
+        "forecastCommit": "436df5b45f4ccf339a78d9d72d50f940a3b9e923",
+        "horizonBars": 4,
+        "anchor": 3589.8,
+        "q10": 3578.74,
+        "q50": 3589.85,
+        "q90": 3601.61,
+        "status": "PENDING"
       }
     ],
     "1h": [
