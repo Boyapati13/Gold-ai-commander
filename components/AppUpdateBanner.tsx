@@ -18,7 +18,7 @@ const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({ updater }) => {
       <div className="min-w-0">
         {showApkUpdate && updater.remoteRelease ? (
           <span>
-            <strong className="text-gold-300">App Update Ready (v{updater.remoteRelease.version})</strong> · Tap to download and install over your current APK without losing your journal.
+            <strong className="text-gold-300">Update ready (v{updater.remoteRelease.version})</strong> · Installs on top of this app. Do not uninstall. Your sign-in stays.
           </span>
         ) : showWebUpdate ? (
           <span>
@@ -33,16 +33,14 @@ const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({ updater }) => {
 
       <div className="flex items-center gap-2 shrink-0">
         {showApkUpdate && updater.remoteRelease ? (
-          <a
-            href={updater.remoteRelease.apkUrl}
-            download="AurumGoldDesk.apk"
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => void updater.installApk()}
             className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-3.5 py-1.5 font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5" />
-            Download &amp; Install APK
-          </a>
+            Update
+          </button>
         ) : showWebUpdate ? (
           <button
             type="button"

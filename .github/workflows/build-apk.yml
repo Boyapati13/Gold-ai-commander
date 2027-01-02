@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'scripts/debug.keystore'
 
 jobs:
   build-apk:
@@ -31,6 +33,13 @@ jobs:
         with:
           path: ~/.android
           key: aurum-android-debug-keystore-v2
+
+      - name: Keep the same signing key across builds
+        run: |
+          mkdir -p ~/.android
+          if [ -f scripts/debug.keystore ]; then
+            cp scripts/debug.keystore ~/.android/debug.keystore
+          fi
 
       - name: Install dependencies
         run: npm ci
@@ -69,11 +78,20 @@ jobs:
         with:
           tag_name: latest-apk
           name: Parallel Desk (v1.0.${{ github.run_number }})
-          body: Direct standalone Android APK & OTA update manifest (v1.0.${{ github.run_number }}).
+          body: Direct standalone Android APK & OTA update manifest (v1.0.${{ github.run_number }}). Install over the current app. Do not uninstall.
           make_latest: 'true'
           files: |
             AurumGoldDesk.apk
             update-manifest.json
+
+      - name: Save the signing key so the next update can install in place
+        run: |
+          if [ ! -f scripts/debug.keystore ] && [ -f "$HOME/.android/debug.keystore" ]; then
+            cp "$HOME/.android/debug.keystore" scripts/debug.keystore
+            git add scripts/debug.keystore
+            git -c user.email="actions@github.com" -c user.name="Parallel Desk" commit -m "chore: keep the Android signing key for in-place updates"
+            git push origin HEAD:main
+          fi
 
       - name: Upload downloadable APK
         uses: actions/upload-artifact@v4

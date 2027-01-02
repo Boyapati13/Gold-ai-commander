@@ -54,7 +54,11 @@ const App: React.FC = () => {
               <span className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-300 sm:flex">
                 Daily · GC and NQ
               </span>
-              <button type="button" onClick={updater.swNeedRefresh || updater.webVersionChanged ? updater.applyWebUpdate : updater.checkNow}
+              <button type="button" onClick={() => {
+                if (updater.apkUpdateAvailable) void updater.installApk();
+                else if (updater.swNeedRefresh || updater.webVersionChanged) void updater.applyWebUpdate();
+                else void updater.checkNow();
+              }}
                 disabled={updater.checking} aria-label={hasUpdate ? 'App update ready' : 'Check for app updates'}
                 title={hasUpdate ? 'Update ready' : 'Check for updates'}
                 className={`relative flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold disabled:opacity-50 ${hasUpdate ? 'border-gold-500/45 bg-gold-500/15 text-gold-300' : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'}`}>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import { AppBuildInfo } from '../types';
+import { installOfficialApk, isOfficialApkUrl } from '../services/apkUpdate.js';
 
 const DEFAULT_BUILD: AppBuildInfo =
   typeof __APP_BUILD__ !== 'undefined'
@@ -41,6 +42,7 @@ export interface AppUpdaterState {
   statusNote: string | null;
   manualFeedbackVisible: boolean;
   checkNow: () => Promise<void>;
+  installApk: () => Promise<void>;
   applyWebUpdate: () => Promise<void>;
   dismissBanner: () => void;
 }
@@ -209,6 +211,22 @@ export function useAppUpdater(): AppUpdaterState {
     window.location.reload();
   }, [swNeedRefresh]);
 
+  const installApk = useCallback(async () => {
+    const url = remoteRelease?.apkUrl || DEFAULT_BUILD.apkUrl;
+    if (!isOfficialApkUrl(url)) {
+      setStatusNote('Update address was rejected.');
+      setManualFeedbackVisible(true);
+      return;
+    }
+    setStatusNote('Opening the Android installer. Do not uninstall.');
+    setManualFeedbackVisible(true);
+    try {
+      await installOfficialApk(url);
+    } catch (error) {
+      setStatusNote(error instanceof Error ? error.message : 'Update could not start.');
+    }
+  }, [remoteRelease]);
+
   return {
     currentBuild: DEFAULT_BUILD,
     isNativeApk,
@@ -221,6 +239,7 @@ export function useAppUpdater(): AppUpdaterState {
     statusNote,
     manualFeedbackVisible,
     checkNow: () => checkRemoteVersion(true),
+    installApk,
     applyWebUpdate,
     dismissBanner: () => {
       setDismissed(true);
