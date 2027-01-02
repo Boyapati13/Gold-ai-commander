@@ -69,7 +69,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             className="flex items-center gap-2.5 text-left rounded"
           >
             <BrandMark />
-            <span><span className="block font-display text-sm font-bold tracking-tight text-slate-100">Aurum Gold Desk</span><span className="block text-[11px] text-slate-400">Gold futures workspace</span></span>
+            <span><span className="block font-display text-sm font-bold tracking-tight text-slate-100">Aurum</span><span className="block text-[11px] text-slate-400">Daily gold desk</span></span>
           </button>
           <button
             ref={closeRef}

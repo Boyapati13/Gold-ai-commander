@@ -4,8 +4,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Bell,
-  ChartNoAxesCombined,
-  Layers,
   Radio,
   AlertCircle,
   AlertTriangle,
@@ -14,7 +12,6 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  LineChart,
   RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
@@ -38,38 +35,30 @@ import {
   unlockAudioContext,
 } from '../utils/alertAudio';
 import AlertSoundSettingsPanel from './AlertSoundSettingsPanel';
-import LiveNewsAlertsPanel from './LiveNewsAlertsPanel';
-import EconomicCalendarPanel from './EconomicCalendarPanel';
 import { collectConfirmedAlerts } from '../utils/confirmedAlerts.js';
 import { collectResearchWatch } from '../utils/screenNotifications.js';
 import type { NotificationCenterState } from '../hooks/useNotificationCenter';
 import { NotificationPreview } from './NotificationCenter';
-import TimesFmPanel from './TimesFmPanel';
-import TimesFmBacktestSection from './TimesFmBacktestSection';
-import TimesFmAuditPanel from './TimesFmAuditPanel';
 import FuturesDecisionPanel from './FuturesDecisionPanel';
 import PreTradeDeskPanel from './PreTradeDeskPanel';
 import { toSafeFirestoreId } from '../services/firebase';
 import {
   AssetSymbol,
   JournalTrade,
-  NewsAlertsSummary,
   PersonalAccountSettings,
   ScannerResponse,
   SignalAlertEntry,
   SignalVerdict,
 } from '../types';
 
-type SignalsTab = 'DISPATCH' | 'PRE_TRADE' | 'FUTURES' | 'NEWS' | 'TIMESFM' | 'FACTORS';
+type SignalsTab = 'DISPATCH' | 'FUTURES';
 
 interface SignalsViewProps {
   visible: boolean;
   notifications: NotificationCenterState;
-  onOpenFeed: () => void;
   alertLog: SignalAlertEntry[];
   onRecordAlert: (entry: SignalAlertEntry) => void;
   onClearAlertLog: () => void;
-  onOpenChart: (asset: AssetSymbol) => void;
   settings: PersonalAccountSettings;
   onUpdateSettings: (patch: Partial<PersonalAccountSettings>) => void;
   onAddTrade: (trade: JournalTrade) => void;
@@ -132,17 +121,15 @@ function fmtPrice(value: number) {
 const SignalsView: React.FC<SignalsViewProps> = ({
   visible,
   notifications,
-  onOpenFeed,
   alertLog,
   onRecordAlert,
   onClearAlertLog,
-  onOpenChart,
   settings,
   onUpdateSettings,
   onAddTrade,
 }) => {
   const activeAsset: AssetSymbol = 'GC=F';
-  const [selectedInterval, setSelectedInterval] = useState<string>('15m');
+  const [selectedInterval, setSelectedInterval] = useState<string>('1d');
   const [pollMs, setPollMs] = useState<number>(60000);
   const [audioSettings, setAudioSettings] = useState<AlertSoundSettings>(() => ({
     ...loadAlertSoundSettings(),
@@ -155,7 +142,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
   const [scanner, setScanner] = useState<ScannerResponse | null>(null);
   const [clock, setClock] = useState(Date.now());
-  const liveSignal = scanner?.assets?.find(a => a.asset === activeAsset)?.timeframes.find(t => t.intervalKey === selectedInterval)?.signal ?? null;
+  const liveSignal = scanner?.assets?.find(a => a.asset === activeAsset)?.timeframes.find(t => t.intervalKey === '1d')?.signal ?? null;
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,7 +150,6 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   const [copiedSignal, setCopiedSignal] = useState<boolean>(false);
   const [showMessagePreview, setShowMessagePreview] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<SignalsTab>('DISPATCH');
-  const [newsSummary, setNewsSummary] = useState<NewsAlertsSummary | null>(null);
   // The full scanner snapshot is shared by the UI and dispatch evaluator.
   const formulaState = useRef<Record<string, string>>({});
   const watchState = useRef('NONE');
@@ -310,8 +296,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({
       <div className="desk-heading flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-gold-300"><span className="market-symbol">GC</span> COMEX GOLD <span className="text-slate-500">·</span><span className="desk-unit text-slate-400">USD/oz</span></div>
-          <h1 className="font-display text-[28px] font-extrabold leading-tight tracking-tight sm:text-4xl">Gold market desk</h1>
-          <p className="desk-subtitle mt-1 text-xs text-slate-400 sm:text-sm">Market overview, research &amp; upcoming catalysts</p>
+          <h1 className="font-display text-[28px] font-extrabold leading-tight tracking-tight sm:text-4xl">Gold desk</h1>
+          <p className="desk-subtitle mt-1 text-xs text-slate-400 sm:text-sm">Finished daily bar. You place the order.</p>
         </div>
         <div className="desk-clock flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
           <Clock className="h-4 w-4 text-gold-300" />
@@ -329,9 +315,9 @@ const SignalsView: React.FC<SignalsViewProps> = ({
         const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length-1 : (i + (['ArrowLeft','ArrowUp'].includes(e.key) ? -1 : 1) + buttons.length) % buttons.length;
         buttons[next].focus(); buttons[next].click();
       }}>
-        {([{id:'DISPATCH',label:'Analysis',icon:Activity},{id:'PRE_TRADE',label:'Pre-trade',icon:CheckCircle2},{id:'FUTURES',label:'Futures & feed',icon:Radio},{id:'NEWS',label:'News',icon:Bell},{id:'TIMESFM',label:'Forecast',icon:ChartNoAxesCombined},{id:'FACTORS',label:'Factors & log',icon:Layers}] as const).map(({id,label,icon:Icon}) =>
+        {([{id:'DISPATCH',label:'Decision',icon:Activity},{id:'FUTURES',label:'Contract',icon:Radio}] as const).map(({id,label,icon:Icon}) =>
           <button key={id} role="tab" id={`desk-tab-${id}`} aria-controls={`desk-panel-${id}`} aria-label={label} aria-selected={activeTab === id} tabIndex={activeTab === id ? 0 : -1} onClick={() => setActiveTab(id)}>
-            <Icon /><span>{label}{id === 'NEWS' && newsSummary && newsSummary.highImpactCount > 0 ? ` · ${newsSummary.highImpactCount}` : id === 'FACTORS' && alertLog.length > 0 ? ` · ${alertLog.length}` : ''}</span>
+            <Icon /><span>{label}</span>
           </button>)}
       </div>
 
@@ -342,8 +328,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({
         <section className="market-summary quote-card overflow-hidden rounded-2xl">
           <div className="quote-card-content p-4 sm:p-6">
             <div className="flex items-start justify-between gap-3">
-              <div><p className="text-xs font-semibold text-slate-400">Gold continuous futures</p><p className="mt-1 text-xs text-slate-500">GC=F · COMEX</p></div>
-              <button type="button" onClick={onOpenFeed} aria-label="Open market feed" className="feed-pill hover:bg-gold-500/15"><span className={'status-dot '+(quoteStale||error?'unavailable':'paused')}/>{error?'Unavailable':quoteStale?'Stale / closed':liveSignal?'Delayed':isLoading?'Loading':'Offline'}</button>
+              <div><p className="text-xs font-semibold text-slate-400">Reference price</p><p className="mt-1 text-xs text-slate-500">GC=F · delayed · not the order</p></div>
+              <span className="feed-pill"><span className={'status-dot '+(quoteStale||error?'unavailable':'paused')}/>{error?'Unavailable':quoteStale?'Closed':liveSignal?'Delayed':isLoading?'Loading':'Offline'}</span>
             </div>
             <div className="my-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className="font-display text-[clamp(2.5rem,5vw,4.6rem)] font-extrabold leading-none tracking-[-.045em] tabular-nums text-slate-50">{liveSignal?'$'+fmtPrice(liveSignal.price):'—'}</span>
@@ -364,8 +350,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({
               {[{label:'US Dollar · DXY',value:liveSignal?.macro?.dxy?.price?.toFixed(2)??'—',stale:liveSignal?.macro?.dxy?.isStale},{label:'US 10Y yield',value:liveSignal?.macro?.us10y?liveSignal.macro.us10y.price.toFixed(2)+'%':'—',stale:liveSignal?.macro?.us10y?.isStale}].map(m=><div key={m.label} className="macro-tile"><div className="text-[11px] text-slate-400">{m.label}{m.stale&&<span className="text-amber-300"> · stale</span>}</div><div className="mt-1 font-mono text-xl font-bold text-slate-100 tabular-nums">{m.value}</div></div>)}
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
-              <button onClick={()=>onOpenChart(activeAsset)} className="primary-btn"><LineChart className="h-4 w-4"/> Open chart</button>
-              <button onClick={()=>refreshAll(activeAsset,selectedInterval,false)} disabled={isLoading||isRefreshing} className="secondary-btn"><RefreshCw className={`h-4 w-4 ${isLoading||isRefreshing?'animate-spin':''}`}/>{isLoading||isRefreshing?'Scanning…':'Refresh analysis'}</button>
+              <button onClick={()=>setActiveTab('FUTURES')} className="primary-btn"><Radio className="h-4 w-4"/> Live contract</button>
+              <button onClick={()=>refreshAll(activeAsset,selectedInterval,false)} disabled={isLoading||isRefreshing} className="secondary-btn"><RefreshCw className={`h-4 w-4 ${isLoading||isRefreshing?'animate-spin':''}`}/>{isLoading||isRefreshing?'Checking…':'Refresh'}</button>
             </div>
           </div>
         </section>
@@ -373,17 +359,14 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           <NotificationPreview center={notifications}/>
           <section className="readiness-card rounded-2xl p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3"><h2 className="font-display text-sm font-bold">Trade readiness</h2><span className="feed-pill">{liveSignal?.interval??selectedInterval}</span></div>
-            <div className="mt-3 flex items-center gap-3"><span className="notice-icon notice-amber"><ShieldAlert className="h-5 w-5"/></span><div><h3 className="font-display text-lg font-bold text-amber-200">Research only · trade alerts blocked</h3><p className="mt-0.5 text-xs text-slate-400">Requires verified executable quotes, validated strategy and confirmed account rules</p></div></div>
+            <div className="mt-3 flex items-center gap-3"><span className="notice-icon notice-amber"><ShieldAlert className="h-5 w-5"/></span><div><h3 className="font-display text-lg font-bold text-slate-100">{liveSignal?.verdict === 'NEUTRAL' || !liveSignal ? 'Flat' : liveSignal.verdict}</h3><p className="mt-0.5 text-xs text-slate-400">Daily bar only. Intraday movement is not a trade.</p></div></div>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="macro-tile"><div className="text-[11px] text-slate-400">Technical bias</div><div className={`mt-1 font-semibold ${activeTone.text}`}>{liveSignal?visibleBias:'—'}</div></div>
-              <div className="macro-tile"><div className="text-[11px] text-slate-400">Formula score</div><div className="mt-1 font-mono font-bold">{formulaResult?`${formulaResult.dispatchScore}/100`:'—'}</div></div>
+              <div className="macro-tile"><div className="text-[11px] text-slate-400">Direction</div><div className={`mt-1 font-semibold ${activeTone.text}`}>{liveSignal?visibleBias:'—'}</div></div>
+              <div className="macro-tile"><div className="text-[11px] text-slate-400">Daily score</div><div className="mt-1 font-mono font-bold">{liveSignal?liveSignal.score:'—'}</div></div>
             </div>
-            <button onClick={()=>{setActiveTab('PRE_TRADE');document.getElementById('desk-tab-PRE_TRADE')?.scrollIntoView({block:'nearest'});}} className="mt-3 flex w-full items-center justify-between gap-2 rounded-lg border border-gold-500/30 bg-gold-500/[0.08] px-3 py-3 text-xs font-semibold text-gold-300 hover:bg-gold-500/15"><span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4"/> Pre-trade checklist</span><ArrowUpRight className="h-4 w-4"/></button>
+            <button onClick={()=>setActiveTab('FUTURES')} className="mt-3 flex w-full items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-3 text-xs font-semibold text-slate-200 hover:bg-white/[0.06]"><span className="flex items-center gap-2"><Radio className="h-4 w-4"/> Use the live contract</span><ArrowUpRight className="h-4 w-4"/></button>
           </section>
         </div>
-      </div>
-      <div className={activeTab === 'DISPATCH' || activeTab === 'NEWS' ? '' : 'hidden'}>
-      <EconomicCalendarPanel compact soundEnabled={audioSettings.enabled && audioSettings.newsAlertsEnabled} noticesEnabled={audioSettings.newsAlertsEnabled} onNotices={publish} onMonitorStatus={status=>report('calendar',status)} />
       </div>
 
       <div className={activeTab === 'DISPATCH' ? 'space-y-4' : 'hidden'}>
@@ -464,7 +447,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
       </div>
 
-      <div className={activeTab === 'DISPATCH' || activeTab === 'PRE_TRADE' ? '' : 'hidden'}>
+      <div className="hidden">
       {/* Compact timeframe cards replace the horizontally scrolling scanner table. */}
       <section className="rounded-xl border border-white/[0.08] bg-surface p-3 sm:p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -511,36 +494,11 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                 <div className={`font-display text-lg font-bold ${activeTone.text}`}>
                   {liveSignal.verdict}
                 </div>
-                <div className="font-mono text-xs text-slate-300 tabular-nums">
-                  Score {liveSignal.score > 0 ? '+' : ''}
-                  {liveSignal.score} / 100
-                </div>
+                <div className="font-mono text-xs text-slate-400">Daily bar</div>
               </div>
             </div>
 
-            {/* Confluence Score Gauge (-100 to +100) */}
-            <div className="space-y-2">
-              <div className="flex justify-between font-mono text-[11px] text-slate-500 tabular-nums">
-                <span>SELL −100</span>
-                <span>0</span>
-                <span>BUY +100</span>
-              </div>
-              <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[#0b0e12] border border-white/[0.08]">
-                <div
-                  className="absolute inset-y-0 left-1/2 w-px bg-white/30"
-                  aria-hidden="true"
-                />
-                <div
-                  className={`absolute inset-y-0 transition-all duration-300 ${
-                    liveSignal.score >= 0 ? 'bg-emerald-500' : 'bg-red-500'
-                  }`}
-                  style={{
-                    left: liveSignal.score >= 0 ? '50%' : `${50 + liveSignal.score / 2}%`,
-                    width: `${Math.abs(liveSignal.score) / 2}%`,
-                  }}
-                />
-              </div>
-            </div>
+            <div className="text-sm text-slate-300">{liveSignal.matchedStrategy}</div>
 
             {/* Matched Playbook & Key Live Context */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -573,36 +531,18 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             {/* Action buttons */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
-                onClick={() => { setActiveTab('PRE_TRADE'); document.getElementById('desk-tab-PRE_TRADE')?.scrollIntoView({block:'nearest'}); }}
+                onClick={() => setActiveTab('FUTURES')}
                 className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-4 py-2.5 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 whitespace-nowrap"
               >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Open Pre-Trade Desk
-              </button>
-              <button
-                onClick={() => { setActiveTab('PRE_TRADE'); document.getElementById('desk-tab-PRE_TRADE')?.scrollIntoView({block:'nearest'}); }}
-                className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.08] whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Calculator className="h-3.5 w-3.5" />
-                Futures Risk Estimate
+                <Radio className="h-3.5 w-3.5" />
+                Live contract
               </button>
               <button
                 onClick={handleCopySignal}
-                className="inline-flex items-center gap-2 rounded-lg border border-gold-500/35 bg-gold-500/10 px-4 py-2.5 text-xs font-medium text-gold-300 transition-colors hover:bg-gold-500/20 whitespace-nowrap"
+                className="inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/[0.08] whitespace-nowrap"
               >
-                {copiedSignal ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                {copiedSignal ? 'Signal Copied!' : 'Copy Setup / Status'}
-              </button>
-              <button
-                onClick={() => onOpenChart(liveSignal.asset)}
-                className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] px-4 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.05] whitespace-nowrap"
-              >
-                <LineChart className="h-3.5 w-3.5" />
-                Open Chart
+                {copiedSignal ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedSignal ? 'Copied' : 'Copy decision'}
               </button>
             </div>
           </section>
@@ -611,21 +551,11 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           <section className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#11161d] p-6 lg:col-span-5">
             <div className="space-y-4">
               <div>
-                <h2 className="font-display text-base font-semibold text-slate-100">
-                  Indicative Futures Levels ({liveSignal.direction})
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Volatility-adjusted via ATR(14) ={' '}
-                  <span className="font-mono tabular-nums">
-                    ${fmtPrice(liveSignal.levels.atr)}
-                  </span>
-                  {liveSignal.verdict === 'NEUTRAL'
-                    ? ' · Signal currently NEUTRAL (projected levels shown for reference).'
-                    : ''}
-                </p>
+                <h2 className="font-display text-base font-semibold text-slate-100">Order levels</h2>
+                <p className="text-xs text-slate-400">{liveSignal.verdict === 'NEUTRAL' ? 'No order today. Wait for a finished daily breakout.' : 'Confirm these on the live contract before you click.'}</p>
               </div>
 
-              <dl className="divide-y divide-white/[0.06]">
+              {liveSignal.verdict !== 'NEUTRAL' && <dl className="divide-y divide-white/[0.06]">
                 <div className="flex items-baseline justify-between py-3">
                   <dt className="text-sm text-slate-400">Entry Zone</dt>
                   <dd className="font-mono text-base font-semibold text-slate-100 tabular-nums">
@@ -659,18 +589,18 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                     ${fmtPrice(liveSignal.levels.tp3)}
                   </dd>
                 </div>
-              </dl>
+              </dl>}
             </div>
 
             <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#0b0e12] px-4 py-3 text-xs leading-relaxed text-slate-400">
-              Always confirm live broker/exchange execution prices and verify no tier-1 macro news release is imminent before placing risk.
+              Place the order in NinjaTrader. This desk does not send it.
             </div>
           </section>
         </div>
       )}
 
       {/* Deterministic AI-Free Signal Dispatch Formula */}
-      {liveSignal && formulaResult && (
+      {false && liveSignal && formulaResult && (
         <section className="rounded-xl border border-white/[0.08] bg-[#11161d] p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
             <div className="space-y-1">
@@ -776,8 +706,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({
       </div>
 
       {/* Tab 2: One-Screen Pre-Trade Checklist, Signal & NinjaTrader MGC/GC Sizing */}
-      <div id="desk-panel-PRE_TRADE" role="tabpanel" aria-labelledby="desk-tab-PRE_TRADE" className={activeTab === 'PRE_TRADE' ? 'work-panel space-y-4' : 'hidden'}>
-        {visible && activeTab === 'PRE_TRADE' && (
+      <div id="desk-panel-PRE_TRADE" className="hidden">
+        {false && (
           <PreTradeDeskPanel
             liveSignal={liveSignal}
             formulaResult={formulaResult}
@@ -796,31 +726,13 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           onRefreshScanner={()=>void refreshAll(activeAsset,selectedInterval)}
           selectedInterval={selectedInterval}
           onSelectInterval={setSelectedInterval}
-          onSendFuturesToCalculator={() => setActiveTab('PRE_TRADE')}
-          onOpenChart={onOpenChart}
+          onSendFuturesToCalculator={() => setActiveTab('DISPATCH')}
+          onOpenChart={() => undefined}
         />}
       </div>
 
-      {/* Tab 3: Live Gold News Alerts (kept mounted so 2m polling & audio chimes stay active) */}
-      <div id="desk-panel-NEWS" role="tabpanel" aria-labelledby="desk-tab-NEWS" className={activeTab === 'NEWS' ? 'work-panel space-y-4 sm:space-y-6' : 'hidden'}>
-        <LiveNewsAlertsPanel
-          soundEnabled={audioSettings.enabled && audioSettings.newsAlertsEnabled}
-          onSummaryChange={setNewsSummary}
-          noticesEnabled={audioSettings.newsAlertsEnabled}
-          onNotices={publish}
-          onMonitorStatus={status=>report('news',status)}
-        />
-      </div>
-
-      {/* Tab 3: TimesFM 2.5 Foundation-Model Forecast (Boyapati13/timesfm) */}
-      <div id="desk-panel-TIMESFM" role="tabpanel" aria-labelledby="desk-tab-TIMESFM" className={activeTab === 'TIMESFM' ? 'work-panel space-y-4 sm:space-y-6' : 'hidden'}>
-        {visible && activeTab === 'TIMESFM' && <><TimesFmPanel liveSignal={liveSignal}/>
-        <TimesFmAuditPanel />
-        <TimesFmBacktestSection /></>}
-      </div>
-
-      {/* Tab 4: Factor Breakdown & Alert Log */}
-      <div id="desk-panel-FACTORS" role="tabpanel" aria-labelledby="desk-tab-FACTORS" className={activeTab === 'FACTORS' ? 'work-panel space-y-4 sm:space-y-6' : 'hidden'}>
+      {/* Factor notes stay out of the desk. */}
+      <div className="hidden">
       {/* Transparent Indicator & SMC Factor Breakdown */}
       {liveSignal && (
         <section className="space-y-3">

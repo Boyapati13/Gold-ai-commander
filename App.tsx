@@ -3,9 +3,6 @@ import { Bell, Calculator, Menu, RefreshCw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import { BrandMark, MobileNavigation, NAV_ITEMS } from './components/WorkspaceNavigation';
 import SignalsView from './components/SignalsView';
-import BacktesterView from './components/BacktesterView';
-import OverviewView from './components/OverviewView';
-import MarketFeedView from './components/MarketFeedView';
 import RiskJournalView from './components/RiskJournalView';
 import PWAInstallButton from './components/PWAInstallButton';
 import OfflineIndicator from './components/OfflineIndicator';
@@ -69,8 +66,8 @@ const App: React.FC = () => {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <span className={`${activeSection === 'TV_RESEARCH' ? 'hidden' : 'hidden sm:flex'} items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/[0.06] px-3 py-1.5 text-xs font-medium text-amber-200`}>
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Delayed research
+              <span className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-300 sm:flex">
+                Daily decision
               </span>
               <button type="button" onClick={updater.swNeedRefresh || updater.webVersionChanged ? updater.applyWebUpdate : updater.checkNow}
                 disabled={updater.checking} aria-label={hasUpdate ? 'App update ready' : 'Check for app updates'}
@@ -87,7 +84,7 @@ const App: React.FC = () => {
               <div className="hidden lg:block"><PWAInstallButton variant="header" /></div>
               {activeSection === 'SIGNALS' && (
                 <button onClick={() => selectSection('RISK')} className="hidden h-10 items-center gap-2 rounded-lg bg-gold-500 px-4 text-xs font-bold text-canvas hover:bg-gold-400 lg:flex">
-                  <Calculator className="h-4 w-4" /> Risk calculator
+                  <Calculator className="h-4 w-4" /> Journal
                 </button>
               )}
               <button ref={menuButtonRef} onClick={() => setMobileMenuOpen(true)} aria-label="Open account and settings menu" aria-expanded={mobileMenuOpen}
@@ -104,22 +101,14 @@ const App: React.FC = () => {
             <SignalsView
               visible={activeSection === 'SIGNALS'}
               notifications={notifications}
-              onOpenFeed={() => selectSection('TV_RESEARCH')}
               alertLog={cloud.alertLog}
               onRecordAlert={cloud.recordAlert}
               onClearAlertLog={cloud.clearAlertLog}
-              onOpenChart={() => selectSection('OVERVIEW')}
               settings={cloud.settings}
               onUpdateSettings={cloud.updateSettings}
               onAddTrade={cloud.addTrade}
             />
           </div>
-
-          {activeSection === 'OVERVIEW' && <OverviewView />}
-
-          {activeSection === 'BACKTEST' && <BacktesterView />}
-
-          {activeSection === 'TV_RESEARCH' && <MarketFeedView profile={cloud.authReady?(cloud.user?'account:'+cloud.user.uid:'guest'):null} />}
 
           {activeSection === 'RISK' && (
             <RiskJournalView
