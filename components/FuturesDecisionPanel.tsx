@@ -103,7 +103,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   const [sessionFilter, setSessionFilter] = useState<string>('ALL');
   const [includeOverlapping, setIncludeOverlapping] = useState<boolean>(false);
 
-  const [ntEnv, setNtEnv] = useState<'demo' | 'live'>('demo');
+  const [ntEnv, setNtEnv] = useState<'demo' | 'live'>('live');
   const [ntStatus, setNtStatus] = useState<NinjaTraderStatus | null>(null);
   const [ntFeed, setNtFeed] = useState<NinjaTraderGoldFeed | null>(null);
   const [connecting, setConnecting] = useState<boolean>(false);
@@ -388,8 +388,16 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
               <strong className="text-slate-100">{ntFeed.contracts?.gc ?? 'Unresolved GC'} · {ntFeed.intervalKey ?? selectedInterval} · broker snapshots</strong>
               <span className="text-slate-400">Provider quote: {ntFeed.quoteObservedAt ? new Date(ntFeed.quoteObservedAt).toLocaleString('en-GB',{timeZone:'Europe/Malta'})+' Malta' : 'Missing timestamp'} · age {ntFeed.quoteAgeSeconds ?? '—'}s at retrieval</span>
             </div>
-            <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-200">{brokerReadiness.label}</span><span className="rounded-full border border-white/10 px-2 py-1">Bid/ask spread: {brokerReadiness.spread==null?'—':'$'+fmtPrice(brokerReadiness.spread)}</span><span className="rounded-full border border-white/10 px-2 py-1">Trade alerts blocked</span></div>
-            <p className="text-xs text-slate-400">{ntFeed.warning || 'Read-only data. Trade execution is disabled.'} Neither a snapshot nor an entitlement flag proves executable data.</p>
+            <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-200">{brokerReadiness.label}</span><span className="rounded-full border border-white/10 px-2 py-1">Bid/ask spread: {brokerReadiness.spread==null?'—':'$'+fmtPrice(brokerReadiness.spread)}</span><span className="rounded-full border border-white/10 px-2 py-1">{ntFeed.environment === 'live' ? 'Live contract' : 'Demo data'}</span></div>
+            {ntFeed.dailyDecision ? (
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+                <div className="font-semibold">{ntFeed.contracts?.gc} daily decision: {ntFeed.dailyDecision.verdict} · score {ntFeed.dailyDecision.score}</div>
+                <div className="mt-1 text-emerald-50/80">{ntFeed.dailyDecision.matchedStrategy}. The intraday chart is the live tape. It does not create a new entry. Place the order in NinjaTrader.</div>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300">No daily decision yet. The live contract needs 200 completed daily bars.</div>
+            )}
+            <p className="text-xs text-slate-400">{ntFeed.warning || 'Read-only broker data. Orders stay in NinjaTrader.'}</p>
             {ntFeed.intervalKey === selectedInterval && ntFeed.candles && ntFeed.candles.length > 0 && <BrokerCandleChart candles={ntFeed.candles} />}
             {ntFeed.analysis && ntFeed.intervalKey === selectedInterval && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">

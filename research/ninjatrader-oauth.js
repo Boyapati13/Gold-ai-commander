@@ -431,13 +431,23 @@ export async function queryGoldMarketData(connector,environment,interval,now=Dat
   const gcSnapshot=normalizeMcpSnapshot(quotes,gc),mgcSnapshot=mgc?normalizeMcpSnapshot(quotes,mgc):null;
   const observed=Date.parse(gcSnapshot?.observedAt||'');
   const candles=Number.isFinite(observed)?normalizeMcpBars(history,interval,Math.min(now,observed),gc):[];
-  // A snapshot timestamp is not proof of exchange entitlement or executable prices.
-  const analysis=candles.length>=200?computeTechnicalConfluence(candles,interval.toUpperCase()):null;
+  let dailyCandles = interval === '1d' ? candles : [];
+  if (interval !== '1d' && Number.isFinite(observed)) {
+    try {
+      const dailyHistory = await read('market_history', {symbol: gc, barType: 'Daily', barSize: 1, count: 240});
+      dailyCandles = normalizeMcpBars(dailyHistory, '1d', Math.min(now, observed), gc);
+    } catch {
+      dailyCandles = [];
+    }
+  }
+  const chartAnalysis=candles.length>=200?computeTechnicalConfluence(candles,interval.toUpperCase()):null;
+  const dailyDecision=dailyCandles.length>=200?computeTechnicalConfluence(dailyCandles,'1D'):null;
+  const live = cfg.environment === 'live';
   return {provider:'NinjaTrader MCP',environment:cfg.environment,endpoint:cfg.mcpEndpoint,
     updatedAt:new Date().toISOString(),allowedTools,contracts:{gc,mgc},snapshots:{gc:gcSnapshot,mgc:mgcSnapshot},
-    dom:summarizeDom(dom,gc),historyBars:candles.length,candles:candles.slice(-240),intervalKey:interval,analysis,
+    dom:summarizeDom(dom,gc),historyBars:candles.length,candles:candles.slice(-240),intervalKey:interval,analysis:chartAnalysis,dailyDecision,
     quoteObservedAt:gcSnapshot?.observedAt??null,quoteAgeSeconds:Number.isFinite(observed)?Math.max(0,Math.floor((Date.now()-observed)/1000)):null,
-    executionEnabled:false,warning:!gcSnapshot?.observedAt?'Provider quote timestamp missing; analysis blocked.':candles.length<200?'Insufficient validated completed candles for EMA200.':'Broker snapshot research only. Confirm subscription and data latency; trade alerts remain blocked.'};
+    executionEnabled:false,warning:!gcSnapshot?.observedAt?'Provider quote timestamp missing; the daily decision is blocked.':!dailyDecision?'Need 200 completed daily bars on this GC contract before a live decision.':live?'Live fixed-expiry GC. The decision is the completed daily Keltner breakout. Place the order yourself in NinjaTrader.':'Demo data. Switch the connection to Live before using this decision in the market.'};
 }
 export async function fetchNinjaTraderGoldFeed(accessToken,environment='demo',interval='15m') {
   return withBrokerClient(accessToken,environment,connector=>queryGoldMarketData(connector,environment,interval));

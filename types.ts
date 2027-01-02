@@ -600,6 +600,12 @@ export interface NinjaTraderGoldFeed {
   quoteAgeSeconds?: number | null;
   executionEnabled?: boolean;
   warning?: string;
+  dailyDecision?: {
+    price: number;
+    score: number;
+    verdict: SignalVerdict;
+    matchedStrategy: string;
+  } | null;
   analysis?: {
     price: number;
     score: number;

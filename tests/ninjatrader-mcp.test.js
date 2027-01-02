@@ -158,7 +158,9 @@ test('broker uses documented read-only tool argument names and analyzes same com
   }};
   const feed=await queryGoldMarketData(connector,'demo','15m',now);
   assert.deepEqual(calls.find(x=>x.name==='market_snapshot').args,{symbols:['GCG7','MGCG7']});
-  assert.deepEqual(calls.find(x=>x.name==='market_history').args,{symbol,barType:'Minute',barSize:15,count:240});
+  const historyCalls=calls.filter(x=>x.name==='market_history');
+  assert.deepEqual(historyCalls[0].args,{symbol,barType:'Minute',barSize:15,count:240});
+  assert.deepEqual(historyCalls[1].args,{symbol,barType:'Daily',barSize:1,count:240});
   assert.equal(feed.historyBars,220);assert.equal(feed.candles.length,220);
-  assert.ok(feed.analysis);assert.equal(feed.executionEnabled,false);assert.equal(feed.dom,null);
+  assert.ok(feed.analysis);assert.ok(feed.dailyDecision);assert.equal(feed.executionEnabled,false);assert.equal(feed.dom,null);
 });
