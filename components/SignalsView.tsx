@@ -79,6 +79,9 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
   const [env, setEnv] = useState<'live' | 'demo'>('live');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [cid, setCid] = useState('');
+  const [sec, setSec] = useState('');
+  const [needsKey, setNeedsKey] = useState(false);
   const [code, setCode] = useState('');
   const [ticket, setTicket] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,7 +91,12 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
     setError(null);
     setBusy(true);
     try {
-      const result = await requestAccessToken({ name, password, environment: env, ticket, code });
+      const result = await requestAccessToken({ name, password, cid, sec, environment: env, ticket, code });
+      if (result.register) {
+        setNeedsKey(true);
+        setError(result.message || 'NinjaTrader requires an API key on this account.');
+        return;
+      }
       if (result.code) {
         setTicket(result.ticket || '');
         setError(result.message || 'Enter the code from your NinjaTrader account.');
@@ -113,6 +121,8 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
       </div>
       <label>User id<input value={name} autoComplete="username" onChange={(event) => setName(event.target.value)} /></label>
       <label>Password<input value={password} type="password" autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} /></label>
+      {needsKey && <label>API key id<input value={cid} inputMode="numeric" autoComplete="off" onChange={(event) => setCid(event.target.value)} /></label>}
+      {needsKey && <label>API secret<input value={sec} type="password" autoComplete="off" onChange={(event) => setSec(event.target.value)} /></label>}
       {ticket && <label>Account code<input value={code} inputMode="numeric" autoComplete="one-time-code" onChange={(event) => setCode(event.target.value)} /></label>}
       <div className="sign-in-row">
         <button type="button" aria-pressed={env === 'live'} onClick={() => setEnv('live')}>Live</button>

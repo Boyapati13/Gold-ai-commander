@@ -72,6 +72,13 @@ export function classifyAuth(data) {
   if (data?.['p-ticket']) {
     return { ok: false, code: true, ticket: String(data['p-ticket']), message: 'Enter the code from your NinjaTrader account.' };
   }
+  if (/app is not registered/i.test(text)) {
+    return {
+      ok: false,
+      register: true,
+      message: 'Your user id and password were accepted. NinjaTrader will not send quotes until you create an API key under Application Settings, then API Access.',
+    };
+  }
   return { ok: false, message: text || 'NinjaTrader refused that user id or password.' };
 }
 

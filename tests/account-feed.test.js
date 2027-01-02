@@ -12,7 +12,7 @@ test('the access request keeps the secret out of the error text', () => {
   assert.equal(body.cid, undefined);
   assert.equal(body.sec, undefined);
   assert.equal(body.appId, 'Parallel Desk');
-  assert.equal(classifyAuth({ errorText: 'Access is denied' }).message.includes('secret-pass'), false);
+  assert.equal(classifyAuth({ errorText: 'The app is not registered' }).register, true);
   const code = classifyAuth({ 'p-ticket': 'ticket-1', errorText: 'Second factor' });
   assert.equal(code.code, true);
   assert.equal(code.ticket, 'ticket-1');
