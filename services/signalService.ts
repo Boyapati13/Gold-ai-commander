@@ -306,26 +306,28 @@ export interface LiveBooks {
   environment?: 'demo' | 'live';
   updatedAt?: string;
   error?: string;
+  note?: string;
   books: { gold: LiveBookQuote | null; nasdaq: LiveBookQuote | null };
 }
 
 export async function fetchLiveBooks(): Promise<LiveBooks> {
-  const empty: LiveBooks = { linked: false, books: { gold: null, nasdaq: null } };
   const { ensureAccountFeed, readAccountBooks, readAccountSession } = await import('./accountFeed.js');
   const account = readAccountSession();
   if (account) {
     ensureAccountFeed(account);
     return readAccountBooks();
   }
-  if (isStandaloneApp()) return empty;
-  try {
-    const resp = await fetch('/api/mobile/books', { headers: { Accept: 'application/json' }, credentials: 'include' });
-    const body = await resp.json().catch(() => null) as LiveBooks | null;
-    if (!resp.ok || !body?.books) return empty;
-    return body;
-  } catch {
-    return empty;
+  if (!isStandaloneApp()) {
+    try {
+      const resp = await fetch('/api/mobile/books', { headers: { Accept: 'application/json' }, credentials: 'include' });
+      const body = await resp.json().catch(() => null) as LiveBooks | null;
+      if (resp.ok && body?.books && (body.linked || body.books.gold || body.books.nasdaq)) return body;
+    } catch {
+      /* The desk is not signed in. The public quote below still answers. */
+    }
   }
+  const { fetchPublicBooks } = await import('./publicBooks.js');
+  return fetchPublicBooks();
 }
 
 

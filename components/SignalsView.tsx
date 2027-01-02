@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Newspaper, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { fetchLiveBooks, fetchParallelDesk, type LiveBookQuote, type LiveBooks } from '../services/signalService';
-import { clearAccountSession, requestAccessToken } from '../services/accountFeed.js';
 import {
   AlertSoundSettings,
   loadAlertSoundSettings,
@@ -58,7 +57,7 @@ function Book({
         {signal ? `Finished daily close. The quote ${money(signal.price)} is not the order.` : error || 'Waiting for the daily bar.'}
       </p>
       <p className="book-live">
-        {live?.last ? `${live.symbol} ${live.delayed === false ? 'live' : 'quote'} ${money(live.last)} · bid ${money(live.bid ?? undefined)} · ask ${money(live.ask ?? undefined)}` : linked ? 'Signed in. Waiting for the first quote.' : 'Live contract not linked'}
+        {live?.last ? `${live.symbol} ${live.delayed === false ? 'live' : 'last'} ${money(live.last)} · bid ${money(live.bid ?? undefined)} · ask ${money(live.ask ?? undefined)}` : linked ? 'Signed in. Waiting for the first quote.' : 'No public quote yet'}
       </p>
       <p className="book-rule">{signal?.matchedStrategy || 'Close through the prior 20-day high or low, with the 20/50 trend.'}</p>
       {signal && (buy || sell) ? (
@@ -72,65 +71,6 @@ function Book({
       )}
       <p className="book-foot">{unit}. One position.</p>
     </article>
-  );
-}
-
-function AccountSignIn({ onDone }: { onDone: () => void }) {
-  const [env, setEnv] = useState<'live' | 'demo'>('live');
-  const [name, setName] = useState('');
-  const [password, setPassword] = useState('');
-  const [cid, setCid] = useState('');
-  const [sec, setSec] = useState('');
-  const [needsKey, setNeedsKey] = useState(false);
-  const [code, setCode] = useState('');
-  const [ticket, setTicket] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const signIn = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const result = await requestAccessToken({ name, password, cid, sec, environment: env, ticket, code });
-      if (result.register) {
-        setNeedsKey(true);
-        setError(result.message || 'NinjaTrader requires an API key on this account.');
-        return;
-      }
-      if (result.code) {
-        setTicket(result.ticket || '');
-        setError(result.message || 'Enter the code from your NinjaTrader account.');
-        return;
-      }
-      if (!result.ok || !result.session) throw new Error(result.message || 'Sign-in did not finish.');
-      setPassword('');
-      setCode('');
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in did not finish.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="sign-in" aria-label="Sign in">
-      <div>
-        <h2>Sign in</h2>
-        <p>Your NinjaTrader user id and password. Quotes only. This app does not send an order.</p>
-      </div>
-      <label>User id<input value={name} autoComplete="username" onChange={(event) => setName(event.target.value)} /></label>
-      <label>Password<input value={password} type="password" autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} /></label>
-      {needsKey && <label>API key id<input value={cid} inputMode="numeric" autoComplete="off" onChange={(event) => setCid(event.target.value)} /></label>}
-      {needsKey && <label>API secret<input value={sec} type="password" autoComplete="off" onChange={(event) => setSec(event.target.value)} /></label>}
-      {ticket && <label>Account code<input value={code} inputMode="numeric" autoComplete="one-time-code" onChange={(event) => setCode(event.target.value)} /></label>}
-      <div className="sign-in-row">
-        <button type="button" aria-pressed={env === 'live'} onClick={() => setEnv('live')}>Live</button>
-        <button type="button" aria-pressed={env === 'demo'} onClick={() => setEnv('demo')}>Demo</button>
-        <button type="button" className="sign-in-go" onClick={() => void signIn()}>{busy ? 'Checking' : 'Sign in'}</button>
-      </div>
-      {error && <p className="sign-in-error">{error}</p>}
-    </section>
   );
 }
 
@@ -151,6 +91,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
     setNasdaq(desk.nasdaq);
     setGoldError(desk.goldError);
     setNasdaqError(desk.nasdaqError);
+    setLive(await fetchLiveBooks());
     setLoading(false);
   }, []);
 
@@ -187,7 +128,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
     <div className="desk">
       <header className="desk-top">
         <div>
-          <p className="desk-kicker">{live.linked ? `Linked · ${live.environment === 'live' ? 'Live account' : 'Demo account'}` : 'Not linked'}</p>
+          <p className="desk-kicker">{live.linked ? `Linked · ${live.environment === 'live' ? 'Live account' : 'Demo account'}` : 'Public quote'}</p>
           <h1>Parallel desk</h1>
         </div>
         <button type="button" className="desk-refresh" onClick={() => void refresh()} disabled={loading}>
@@ -196,8 +137,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
         </button>
       </header>
 
-      {!live.linked && <AccountSignIn onDone={() => { void fetchLiveBooks().then(setLive); }} />}
-      {live.linked && <button type="button" className="desk-refresh" onClick={() => { clearAccountSession(); setLive({ linked: false, books: { gold: null, nasdaq: null } }); }}>Sign out</button>}
+      {live.note && <p className="desk-note">{live.note}</p>}
       {live.error && <p className="sign-in-error">{live.error}</p>}
 
       <div className="desk-tabs" role="tablist" aria-label="Desk">
@@ -230,7 +170,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
           <p className="desk-note">Each market is decided from its own finished daily bar. You place the orders. This screen does not send them.</p>
         </>
       ) : (
-        <p className="desk-note">{live.linked ? `Linked. Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.` : 'Sign in above. This screen does not open the NinjaTrader browser.'}</p>
+        <p className="desk-note">{live.note || `Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.`}</p>
       )}
       <div hidden={tab !== 'NEWS'}>
         <LiveNewsAlertsPanel
