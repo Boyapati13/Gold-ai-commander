@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Newspaper, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { fetchLiveBooks, fetchParallelDesk, type LiveBookQuote, type LiveBooks } from '../services/signalService';
+import { clearAccountSession, requestAccessToken } from '../services/accountFeed.js';
 import {
   AlertSoundSettings,
   loadAlertSoundSettings,
@@ -74,23 +75,57 @@ function Book({
   );
 }
 
-function DeskNote({ onDevice }: { onDevice: boolean }) {
+function AccountSignIn({ onDone }: { onDone: () => void }) {
+  const [env, setEnv] = useState<'live' | 'demo'>('live');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [cid, setCid] = useState('');
+  const [sec, setSec] = useState('');
+  const [code, setCode] = useState('');
+  const [ticket, setTicket] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const signIn = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const result = await requestAccessToken({ name, password, cid, sec, environment: env, ticket, code });
+      if (result.code) {
+        setTicket(result.ticket || '');
+        setError(result.message || 'Enter the code from your NinjaTrader account.');
+        return;
+      }
+      if (!result.ok || !result.session) throw new Error(result.message || 'Sign-in did not finish.');
+      setPassword('');
+      setSec('');
+      setCode('');
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in did not finish.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <section className="sign-in" aria-label="Desk connection">
+    <section className="sign-in" aria-label="Sign in">
       <div>
-        <h2>{onDevice ? 'Desktop desk' : 'Sign in'}</h2>
-        <p>
-          {onDevice
-            ? 'This phone does not open NinjaTrader. The desk signs in like a desktop browser, then sends the gold and Nasdaq quotes here over HTTPS. This app does not send an order.'
-            : 'Sign in once in this browser. The phone then reads the quotes over HTTPS. This screen does not send an order.'}
-        </p>
+        <h2>Sign in</h2>
+        <p>Connects to your NinjaTrader account on this phone. Quotes only. This app does not send an order.</p>
       </div>
-      {!onDevice && (
-        <div className="sign-in-row">
-          <a href="/auth/ninjatrader/start?env=live">Live</a>
-          <a href="/auth/ninjatrader/start?env=demo">Demo</a>
-        </div>
-      )}
+      <label>Username<input value={name} autoComplete="username" onChange={(event) => setName(event.target.value)} /></label>
+      <label>Password<input value={password} type="password" autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} /></label>
+      <label>API key id<input value={cid} inputMode="numeric" autoComplete="off" onChange={(event) => setCid(event.target.value)} /></label>
+      <label>API secret<input value={sec} type="password" autoComplete="off" onChange={(event) => setSec(event.target.value)} /></label>
+      {ticket && <label>Account code<input value={code} inputMode="numeric" autoComplete="one-time-code" onChange={(event) => setCode(event.target.value)} /></label>}
+      <p>In Tradovate, open API Access and create a key. The id is the number. The secret is shown once. The password and secret are not saved.</p>
+      <div className="sign-in-row">
+        <button type="button" aria-pressed={env === 'live'} onClick={() => setEnv('live')}>Live</button>
+        <button type="button" aria-pressed={env === 'demo'} onClick={() => setEnv('demo')}>Demo</button>
+        <button type="button" className="sign-in-go" onClick={() => void signIn()}>{busy ? 'Checking' : 'Sign in'}</button>
+      </div>
+      {error && <p className="sign-in-error">{error}</p>}
     </section>
   );
 }
@@ -104,7 +139,6 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
   const [loading, setLoading] = useState(true);
   const [sound, setSound] = useState<boolean>(() => settings.alertsEnabled && loadAlertSoundSettings().enabled);
   const [live, setLive] = useState<LiveBooks>({ linked: false, books: { gold: null, nasdaq: null } });
-  const onDevice = typeof window !== 'undefined' && Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -158,7 +192,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
         </button>
       </header>
 
-      {!live.linked && <DeskNote onDevice={onDevice} />}
+      {!live.linked && <AccountSignIn onDone={() => { void fetchLiveBooks().then(setLive); }} />}
+      {live.linked && <button type="button" className="desk-refresh" onClick={() => { clearAccountSession(); setLive({ linked: false, books: { gold: null, nasdaq: null } }); }}>Sign out</button>}
       {live.error && <p className="sign-in-error">{live.error}</p>}
 
       <div className="desk-tabs" role="tablist" aria-label="Desk">
@@ -191,7 +226,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
           <p className="desk-note">Each market is decided from its own finished daily bar. You place the orders. This screen does not send them.</p>
         </>
       ) : (
-        <p className="desk-note">{live.linked ? `Linked. Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.` : 'The phone does not sign in. It reads the desktop desk over HTTPS.'}</p>
+        <p className="desk-note">{live.linked ? `Linked. Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.` : 'Sign in above. This screen does not open the NinjaTrader browser.'}</p>
       )}
       <div hidden={tab !== 'NEWS'}>
         <LiveNewsAlertsPanel

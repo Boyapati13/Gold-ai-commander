@@ -309,31 +309,22 @@ export interface LiveBooks {
   books: { gold: LiveBookQuote | null; nasdaq: LiveBookQuote | null };
 }
 
-function deskOrigin(): string {
-  const baked = String(import.meta.env.VITE_DESK_ORIGIN || '').trim().replace(/\/+$/, '');
-  if (/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(baked)) return baked;
-  return isStandaloneApp() ? readDeskOrigin() : '';
-}
-
 export async function fetchLiveBooks(): Promise<LiveBooks> {
   const empty: LiveBooks = { linked: false, books: { gold: null, nasdaq: null } };
-  const origin = isStandaloneApp() ? deskOrigin() : '';
-  if (isStandaloneApp() && !origin) {
-    return { ...empty, error: 'This phone reads the desk over HTTPS. The desk address is not on this build yet.' };
+  const { ensureAccountFeed, readAccountBooks, readAccountSession } = await import('./accountFeed.js');
+  const account = readAccountSession();
+  if (account) {
+    ensureAccountFeed(account);
+    return readAccountBooks();
   }
+  if (isStandaloneApp()) return empty;
   try {
-    const token = String(import.meta.env.VITE_MOBILE_FEED_TOKEN || '');
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (isStandaloneApp() && token) headers.Authorization = `Bearer ${token}`;
-    const resp = await fetch(`${origin}/api/mobile/books`, {
-      headers,
-      credentials: isStandaloneApp() ? 'omit' : 'include',
-    });
+    const resp = await fetch('/api/mobile/books', { headers: { Accept: 'application/json' }, credentials: 'include' });
     const body = await resp.json().catch(() => null) as LiveBooks | null;
-    if (!resp.ok || !body?.books) return { ...empty, error: body?.error || 'The desk has no desktop sign-in yet.' };
+    if (!resp.ok || !body?.books) return empty;
     return body;
   } catch {
-    return { ...empty, error: 'The desk did not answer over HTTPS.' };
+    return empty;
   }
 }
 

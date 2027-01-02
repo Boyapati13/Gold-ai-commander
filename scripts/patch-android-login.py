@@ -27,6 +27,12 @@ if 'com.aurumgold.desk.updater' not in text:
     text = text.replace('</application>', provider + '\n    </application>', 1)
 manifest.write_text(text)
 
+gradle = Path('android/app/build.gradle')
+gradle_text = gradle.read_text()
+if 'okhttp3' not in gradle_text:
+    gradle_text = gradle_text.replace('dependencies {', "dependencies {\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'", 1)
+    gradle.write_text(gradle_text)
+
 paths = Path('android/app/src/main/res/xml')
 paths.mkdir(parents=True, exist_ok=True)
 (paths / 'desk_update_paths.xml').write_text('<paths><cache-path name="updates" path="." /></paths>\n')
@@ -37,13 +43,14 @@ if len(activities) != 1:
 activity = activities[0]
 source = activity.read_text()
 activity.parent.joinpath('DeskUpdatePlugin.java').write_text(Path('scripts/DeskUpdatePlugin.java').read_text())
+activity.parent.joinpath('DeskSocketPlugin.java').write_text(Path('scripts/DeskSocketPlugin.java').read_text())
 server = activity.parent / 'LoopbackAuthServer.java'
 server.write_text(Path('scripts/LoopbackAuthServer.java').read_text())
 if 'LoopbackAuthServer.start()' not in source:
     if 'class MainActivity extends BridgeActivity {}' in source:
         source = source.replace(
             'class MainActivity extends BridgeActivity {}',
-            'class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(android.os.Bundle savedInstanceState) {\n        registerPlugin(DeskUpdatePlugin.class);\n        super.onCreate(savedInstanceState);\n        LoopbackAuthServer.start();\n    }\n}',
+            'class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(android.os.Bundle savedInstanceState) {\n        registerPlugin(DeskUpdatePlugin.class);\n        registerPlugin(DeskSocketPlugin.class);\n        super.onCreate(savedInstanceState);\n        LoopbackAuthServer.start();\n    }\n}',
         )
     elif 'super.onCreate(savedInstanceState);' in source:
         source = source.replace('super.onCreate(savedInstanceState);', 'super.onCreate(savedInstanceState);\n        LoopbackAuthServer.start();', 1)
