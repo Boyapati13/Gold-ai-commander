@@ -59,7 +59,7 @@ function Book({
       <p className="book-live">
         {live?.last ? `${live.symbol} ${live.delayed === false ? 'live' : 'last'} ${money(live.last)} · bid ${money(live.bid ?? undefined)} · ask ${money(live.ask ?? undefined)}` : linked ? 'Signed in. Waiting for the first quote.' : 'No public quote yet'}
       </p>
-      <p className="book-rule">{signal?.matchedStrategy || 'Close through the prior 20-day high or low, with the 20/50 trend.'}</p>
+      <p className="book-rule">{signal?.matchedStrategy || 'Close on the same side of VWAP and the 9 EMA.'}</p>
       {signal && (buy || sell) ? (
         <dl className="book-levels">
           <div><dt>Stop</dt><dd>{money(signal.levels.stopLoss)}</dd></div>
@@ -167,7 +167,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
               <button type="button" onClick={notifications.openInbox}>{notifications.unread} unread</button>
             )}
           </div>
-          <p className="desk-note">Each market is decided from its own finished daily bar. You place the orders. This screen does not send them.</p>
+          <p className="desk-note">VWAP resets at 18:00 New York. The 9 EMA does not. A signal needs the close on the same side of both. You place the order. This screen does not.</p>
         </>
       ) : (
         <p className="desk-note">{live.note || `Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.`}</p>

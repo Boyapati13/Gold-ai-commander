@@ -121,6 +121,72 @@ export async function fetchNasdaqDaily(): Promise<LiveSignal> {
   return analyzeAssetSignal('NQ=F', '1d');
 }
 
+async function vwapSignal(asset: AssetSymbol): Promise<LiveSignal> {
+  const { fetchVwapEma } = await import('./vwapEma.js');
+  const decision = await fetchVwapEma(asset);
+  const distance = decision.stop == null || decision.close == null ? 0 : Math.abs(decision.close - decision.stop);
+  const micro = asset === 'NQ=F' ? 2 : 10;
+  const full = decision.point;
+  return {
+    asset,
+    symbolLabel: asset === 'NQ=F' ? 'Nasdaq' : 'Gold',
+    dataSource: 'Public 5-minute bars',
+    interval: '5m',
+    intervalKey: '5m',
+    updatedAt: new Date().toISOString(),
+    candleCloseAt: decision.time || undefined,
+    candleClose: decision.close ?? undefined,
+    price: decision.close ?? 0,
+    changePct24h: 0,
+    high24h: decision.close ?? 0,
+    low24h: decision.close ?? 0,
+    volume24h: 0,
+    verdict: decision.verdict,
+    direction: decision.verdict === 'SELL' ? 'SHORT' : 'LONG',
+    score: decision.verdict === 'BUY' ? 1 : decision.verdict === 'SELL' ? -1 : 0,
+    confidence: decision.verdict === 'NEUTRAL' ? 20 : 60,
+    regime: 'VWAP + 9 EMA',
+    matchedStrategy: decision.note,
+    levels: {
+      entry: decision.close ?? 0,
+      stopLoss: decision.stop ?? 0,
+      tp1: decision.target ?? 0,
+      tp2: decision.target ?? 0,
+      tp3: decision.target ?? 0,
+      atr: distance,
+      stopDistance: distance,
+      stopPct: decision.close ? (distance / decision.close) * 100 : 0,
+      rrTP1: 2,
+      rrTP2: 2,
+      rrTP3: 2,
+    },
+    indicators: {
+      ema20: decision.ema ?? 0, ema50: 0, ema200: 0, rsi: 0, macdHist: 0, adx: 0,
+      vwap: decision.vwap ?? 0, bbUpper: 0, bbLower: 0, bbWidthPct: 0, bbSqueeze: false,
+      swingHigh: null, swingLow: null, sweep: null, fvg: null, bos: null, rsiDivergence: null,
+    },
+    macro: null,
+    marketStatus: {
+      executionEligible: false,
+      isSpotOpen: false,
+      isWeekendClosed: false,
+      isMacroStale: false,
+      label: 'VWAP + 9 EMA',
+      note: decision.note,
+      lastMacroTimestamp: decision.time,
+      proxyGapUsd: null,
+      proxyGapPct: null,
+    },
+    factors: [],
+    contractRisk: distance > 0 ? {
+      mgcStopRiskUsd: distance * micro,
+      gcStopRiskUsd: distance * full,
+      mgcTp2Usd: distance * micro * 2,
+      gcTp2Usd: distance * full * 2,
+    } : undefined,
+  };
+}
+
 export async function fetchParallelDesk(): Promise<{
   gold: LiveSignal | null;
   nasdaq: LiveSignal | null;
@@ -128,14 +194,14 @@ export async function fetchParallelDesk(): Promise<{
   nasdaqError: string | null;
 }> {
   const [gold, nasdaq] = await Promise.all([
-    fetchLiveSignal('GC=F', '1d').then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const, value: null })),
-    fetchNasdaqDaily().then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const, value: null })),
+    vwapSignal('GC=F').then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const, value: null })),
+    vwapSignal('NQ=F').then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const, value: null })),
   ]);
   return {
     gold: gold.ok ? gold.value : null,
     nasdaq: nasdaq.ok ? nasdaq.value : null,
-    goldError: gold.ok ? null : 'Gold daily bar unavailable.',
-    nasdaqError: nasdaq.ok ? null : 'Nasdaq daily bar unavailable.',
+    goldError: gold.ok ? null : 'Gold 5-minute bars unavailable.',
+    nasdaqError: nasdaq.ok ? null : 'Nasdaq 5-minute bars unavailable.',
   };
 }
 
