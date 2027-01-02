@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Newspaper, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { fetchLiveBooks, fetchParallelDesk, fetchNinjaTraderAuthUrl, openDeviceBrowser, watchNinjaTraderReturn, type LiveBookQuote, type LiveBooks } from '../services/signalService';
 import { beginDeviceSignIn, finishDeviceSignIn, signInFailure } from '../services/deviceOAuth.js';
@@ -78,7 +78,9 @@ function SignIn({ onDone }: { onDone: () => void }) {
   const onDevice = typeof window !== 'undefined' && Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
   const [env, setEnv] = useState<'live' | 'demo'>('live');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => { busyRef.current = busy; }, [busy]);
 
   useEffect(() => watchNinjaTraderReturn((url) => {
     const returned = new URL(url);
@@ -93,11 +95,25 @@ function SignIn({ onDone }: { onDone: () => void }) {
   }), [onDone]);
 
   useEffect(() => {
-    const browser = (window as unknown as { Capacitor?: { registerPlugin?: (name: string) => { addListener?: (event: string, cb: () => void) => Promise<{ remove?: () => void }> } } }).Capacitor?.registerPlugin?.('Browser');
-    if (!browser?.addListener) return undefined;
+    let left = false;
+    const resume = () => {
+      if (!left || !busyRef.current) { left = false; return; }
+      left = false;
+      setBusy(false);
+      setError((current) => current || signInFailure('access_denied'));
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') left = true;
+      if (document.visibilityState === 'visible') resume();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    const App = (window as unknown as { Capacitor?: { registerPlugin?: (name: string) => { addListener?: (event: string, cb: (state: { isActive?: boolean }) => void) => Promise<{ remove?: () => void }> } } }).Capacitor?.registerPlugin?.('App');
     let remove = () => undefined;
-    void browser.addListener('browserFinished', () => setBusy(false)).then((handle) => { remove = () => handle?.remove?.(); });
-    return () => remove();
+    void App?.addListener?.('appStateChange', (state) => {
+      if (!state?.isActive) left = true;
+      else resume();
+    }).then((handle) => { remove = () => handle?.remove?.(); });
+    return () => { document.removeEventListener('visibilitychange', onVis); remove(); };
   }, []);
 
   const signIn = async () => {
@@ -147,7 +163,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
       <div className="sign-in-row">
         <button type="button" aria-pressed={env === 'live'} onClick={() => setEnv('live')}>Live</button>
         <button type="button" aria-pressed={env === 'demo'} onClick={() => setEnv('demo')}>Demo</button>
-        <button type="button" className="sign-in-go" onClick={() => void signIn()} disabled={busy}>{busy ? 'Waiting' : 'Sign in'}</button>
+        <button type="button" className="sign-in-go" onClick={() => { if (busy) { setBusy(false); return; } void signIn(); }}>{busy ? 'Waiting' : 'Sign in'}</button>
       </div>
       {error && <p className="sign-in-error">{error}</p>}
     </section>

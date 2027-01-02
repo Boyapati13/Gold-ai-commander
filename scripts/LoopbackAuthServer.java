@@ -17,10 +17,11 @@ public final class LoopbackAuthServer {
         + "var h=new URLSearchParams((location.hash||'').replace(/^#/,''));"
         + "function pick(k){return q.get(k)||h.get(k)||'';}"
         + "var code=pick('code'),state=pick('state'),error=pick('error');"
-        + "var back='com.aurumgold.desk://ninjatrader?';"
-        + "if(code&&state){back+='code='+encodeURIComponent(code)+'&state='+encodeURIComponent(state);document.getElementById('m').textContent='Returning to Parallel Desk.';}"
-        + "else{back+='error='+encodeURIComponent(error||'missing_code')+(state?'&state='+encodeURIComponent(state):'');document.getElementById('m').textContent=error==='access_denied'?'NinjaTrader refused the connection before the login page. Their approval screen is switched off. Returning to Parallel Desk.':'NinjaTrader did not finish sign-in. Returning to Parallel Desk.';}"
-        + "document.getElementById('back').href=back;location.replace(back);"
+        + "var query=code&&state?('code='+encodeURIComponent(code)+'&state='+encodeURIComponent(state)):('error='+encodeURIComponent(error||'missing_code')+(state?'&state='+encodeURIComponent(state):''));"
+        + "var back='intent://ninjatrader?'+query+'#Intent;scheme=com.aurumgold.desk;package=com.aurumgold.desk;end';"
+        + "if(code&&state){document.getElementById('m').textContent='Returning to Parallel Desk.';}"
+        + "else{document.getElementById('m').textContent=error==='access_denied'?'NinjaTrader refused the connection before the login page. Their approval screen is switched off. Returning to Parallel Desk.':'NinjaTrader did not finish sign-in. Returning to Parallel Desk.';}"
+        + "document.getElementById('back').href=back;location.href=back;"
         + "</script></body></html>";
 
     private LoopbackAuthServer() {}
