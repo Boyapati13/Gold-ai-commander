@@ -36,9 +36,9 @@ jobs:
 
       - name: Keep the same signing key across builds
         run: |
-          mkdir -p ~/.android
+          mkdir -p "$HOME/.android"
           if [ -f scripts/debug.keystore ]; then
-            cp scripts/debug.keystore ~/.android/debug.keystore
+            cp scripts/debug.keystore "$HOME/.android/debug.keystore"
           fi
 
       - name: Install dependencies
@@ -68,6 +68,17 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Save the signing key so the next update can install in place
+        run: |
+          key=$(find "$HOME" /home/runner -name 'debug.keystore' -print 2>/dev/null | head -1)
+          echo "signing key: ${key:-missing}"
+          if [ ! -f scripts/debug.keystore ] && [ -n "$key" ]; then
+            cp "$key" scripts/debug.keystore
+            git add scripts/debug.keystore
+            git -c user.email="actions@github.com" -c user.name="Parallel Desk" commit -m "chore: keep the Android signing key for in-place updates"
+            git push origin HEAD:main
+          fi
+
       - name: Prepare APK and update-manifest.json
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk AurumGoldDesk.apk
@@ -83,15 +94,6 @@ jobs:
           files: |
             AurumGoldDesk.apk
             update-manifest.json
-
-      - name: Save the signing key so the next update can install in place
-        run: |
-          if [ ! -f scripts/debug.keystore ] && [ -f "$HOME/.android/debug.keystore" ]; then
-            cp "$HOME/.android/debug.keystore" scripts/debug.keystore
-            git add scripts/debug.keystore
-            git -c user.email="actions@github.com" -c user.name="Parallel Desk" commit -m "chore: keep the Android signing key for in-place updates"
-            git push origin HEAD:main
-          fi
 
       - name: Upload downloadable APK
         uses: actions/upload-artifact@v4
