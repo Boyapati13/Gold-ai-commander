@@ -79,8 +79,6 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
   const [env, setEnv] = useState<'live' | 'demo'>('live');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
-  const [cid, setCid] = useState('');
-  const [sec, setSec] = useState('');
   const [code, setCode] = useState('');
   const [ticket, setTicket] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,7 +88,7 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
     setError(null);
     setBusy(true);
     try {
-      const result = await requestAccessToken({ name, password, cid, sec, environment: env, ticket, code });
+      const result = await requestAccessToken({ name, password, environment: env, ticket, code });
       if (result.code) {
         setTicket(result.ticket || '');
         setError(result.message || 'Enter the code from your NinjaTrader account.');
@@ -98,7 +96,6 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
       }
       if (!result.ok || !result.session) throw new Error(result.message || 'Sign-in did not finish.');
       setPassword('');
-      setSec('');
       setCode('');
       onDone();
     } catch (err) {
@@ -112,14 +109,11 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
     <section className="sign-in" aria-label="Sign in">
       <div>
         <h2>Sign in</h2>
-        <p>Connects to your NinjaTrader account on this phone. Quotes only. This app does not send an order.</p>
+        <p>Your NinjaTrader user id and password. Quotes only. This app does not send an order.</p>
       </div>
-      <label>Username<input value={name} autoComplete="username" onChange={(event) => setName(event.target.value)} /></label>
+      <label>User id<input value={name} autoComplete="username" onChange={(event) => setName(event.target.value)} /></label>
       <label>Password<input value={password} type="password" autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} /></label>
-      <label>API key id<input value={cid} inputMode="numeric" autoComplete="off" onChange={(event) => setCid(event.target.value)} /></label>
-      <label>API secret<input value={sec} type="password" autoComplete="off" onChange={(event) => setSec(event.target.value)} /></label>
       {ticket && <label>Account code<input value={code} inputMode="numeric" autoComplete="one-time-code" onChange={(event) => setCode(event.target.value)} /></label>}
-      <p>In Tradovate, open API Access and create a key. The id is the number. The secret is shown once. The password and secret are not saved.</p>
       <div className="sign-in-row">
         <button type="button" aria-pressed={env === 'live'} onClick={() => setEnv('live')}>Live</button>
         <button type="button" aria-pressed={env === 'demo'} onClick={() => setEnv('demo')}>Demo</button>

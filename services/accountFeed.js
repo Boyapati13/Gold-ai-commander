@@ -29,18 +29,21 @@ export function deviceId(store = storage()) {
 
 export function accessTokenBody({ name, password, cid, sec, deviceId: id, ticket, code }) {
   const user = String(name || '').trim();
-  if (!user || !password) throw new Error('Enter the NinjaTrader username and password.');
-  if (!/^\d{1,12}$/.test(String(cid || '').trim())) throw new Error('The API key id is the number from API Access.');
-  if (String(sec || '').trim().length < 8) throw new Error('Enter the API secret from API Access.');
+  if (!user || !password) throw new Error('Enter the NinjaTrader user id and password.');
   const body = {
     name: user,
     password: String(password),
     appId: 'Parallel Desk',
     appVersion: '1.0',
-    cid: Number(String(cid).trim()),
-    sec: String(sec).trim(),
     deviceId: id || deviceId(),
   };
+  const key = String(cid || '').trim();
+  const secret = String(sec || '').trim();
+  if (key || secret) {
+    if (!/^\d{1,12}$/.test(key) || secret.length < 8) throw new Error('The API key is incomplete.');
+    body.cid = Number(key);
+    body.sec = secret;
+  }
   if (ticket) body['p-ticket'] = ticket;
   if (code) body['p-code'] = String(code).trim();
   return body;
@@ -69,7 +72,7 @@ export function classifyAuth(data) {
   if (data?.['p-ticket']) {
     return { ok: false, code: true, ticket: String(data['p-ticket']), message: 'Enter the code from your NinjaTrader account.' };
   }
-  return { ok: false, message: text || 'NinjaTrader refused that username, password, or API key.' };
+  return { ok: false, message: text || 'NinjaTrader refused that user id or password.' };
 }
 
 export function saveAccountSession(session, store = storage()) {

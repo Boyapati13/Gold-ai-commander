@@ -6,9 +6,11 @@ import {
 } from '../services/accountFeed.js';
 
 test('the access request keeps the secret out of the error text', () => {
-  assert.throws(() => accessTokenBody({ name: '', password: 'secret-pass', cid: '12', sec: 'supersecret' }), /username/);
-  const body = accessTokenBody({ name: 'trader', password: 'secret-pass', cid: '88', sec: 'supersecret', deviceId: 'device-1' });
-  assert.equal(body.cid, 88);
+  assert.throws(() => accessTokenBody({ name: '', password: 'secret-pass' }), /user id/);
+  const body = accessTokenBody({ name: 'trader', password: 'secret-pass', deviceId: 'device-1' });
+  assert.equal(body.name, 'trader');
+  assert.equal(body.cid, undefined);
+  assert.equal(body.sec, undefined);
   assert.equal(body.appId, 'Parallel Desk');
   assert.equal(classifyAuth({ errorText: 'Access is denied' }).message.includes('secret-pass'), false);
   const code = classifyAuth({ 'p-ticket': 'ticket-1', errorText: 'Second factor' });
