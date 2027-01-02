@@ -1,4 +1,11 @@
 // Phone sign-in. NinjaTrader only returns the login to this device, so no desk address is entered.
+export function signInFailure(code) {
+  if (code === 'access_denied') {
+    return 'NinjaTrader refused the connection before the login page. Their approval screen is switched off, so this app cannot connect yet. Your password was not used.';
+  }
+  return 'NinjaTrader did not finish sign-in. Tap Sign in once.';
+}
+
 export const DEVICE_REDIRECT = 'http://127.0.0.1:3000/auth/ninjatrader/callback';
 const PENDING_KEY = 'aurum_nt_device_pending';
 const SESSION_KEY = 'aurum_nt_device_session';

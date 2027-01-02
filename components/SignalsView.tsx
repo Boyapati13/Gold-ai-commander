@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Newspaper, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { fetchLiveBooks, fetchParallelDesk, fetchNinjaTraderAuthUrl, openDeviceBrowser, watchNinjaTraderReturn, type LiveBookQuote, type LiveBooks } from '../services/signalService';
-import { beginDeviceSignIn, finishDeviceSignIn } from '../services/deviceOAuth.js';
+import { beginDeviceSignIn, finishDeviceSignIn, signInFailure } from '../services/deviceOAuth.js';
 import {
   AlertSoundSettings,
   loadAlertSoundSettings,
@@ -86,7 +86,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
     const state = returned.searchParams.get('state') || '';
     if (!code || !state) {
       setBusy(false);
-      setError(returned.searchParams.get('error') || 'NinjaTrader did not return a login code. Tap Sign in once.');
+      setError(signInFailure(returned.searchParams.get('error') || ''));
       return;
     }
     void finishDeviceSignIn(code, state).then(() => onDone()).catch((err: Error) => setError(err.message || 'Sign-in did not finish.')).finally(() => setBusy(false));

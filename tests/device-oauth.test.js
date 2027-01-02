@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { booksFromPayloads, createDeviceLogin, finishDeviceSignIn, pickContract, registerDeviceClient } from '../services/deviceOAuth.js';
+import { booksFromPayloads, createDeviceLogin, finishDeviceSignIn, pickContract, registerDeviceClient, signInFailure } from '../services/deviceOAuth.js';
+
+test('a refused NinjaTrader approval is explained instead of shown as a raw error', () => {
+  assert.match(signInFailure('access_denied'), /approval screen is switched off/);
+  assert.match(signInFailure(''), /Tap Sign in once/);
+});
 
 test('phone sign-in returns to this device, not a pasted address', async () => {
   const login = await createDeviceLogin('live', '15218');

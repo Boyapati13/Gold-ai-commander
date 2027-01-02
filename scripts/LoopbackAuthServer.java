@@ -12,13 +12,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Catches the NinjaTrader login return on this phone. The page reads the code itself. */
 public final class LoopbackAuthServer {
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
-    private static final String PAGE = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Parallel Desk</title></head><body style=\"font-family:sans-serif;padding:24px;background:#101310;color:#f4f7f4\"><p id=\"m\">Returning to Parallel Desk.</p><script>"
+    private static final String PAGE = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Parallel Desk</title></head><body style=\"font-family:sans-serif;padding:24px;background:#101310;color:#f4f7f4\"><p id=\"m\">Returning to Parallel Desk.</p><p><a id=\"back\" href=\"com.aurumgold.desk://ninjatrader\">Return to Parallel Desk</a></p><script>"
         + "var q=new URLSearchParams(location.search);"
         + "var h=new URLSearchParams((location.hash||'').replace(/^#/,''));"
         + "function pick(k){return q.get(k)||h.get(k)||'';}"
-        + "var code=pick('code'),state=pick('state'),error=pick('error_description')||pick('error');"
-        + "if(code&&state){location.replace('com.aurumgold.desk://ninjatrader?code='+encodeURIComponent(code)+'&state='+encodeURIComponent(state));}"
-        + "else{document.getElementById('m').textContent=error||'NinjaTrader did not return a login code. Close this page and tap Sign in once.';}"
+        + "var code=pick('code'),state=pick('state'),error=pick('error');"
+        + "var back='com.aurumgold.desk://ninjatrader?';"
+        + "if(code&&state){back+='code='+encodeURIComponent(code)+'&state='+encodeURIComponent(state);document.getElementById('m').textContent='Returning to Parallel Desk.';}"
+        + "else{back+='error='+encodeURIComponent(error||'missing_code')+(state?'&state='+encodeURIComponent(state):'');document.getElementById('m').textContent=error==='access_denied'?'NinjaTrader refused the connection before the login page. Their approval screen is switched off. Returning to Parallel Desk.':'NinjaTrader did not finish sign-in. Returning to Parallel Desk.';}"
+        + "document.getElementById('back').href=back;location.replace(back);"
         + "</script></body></html>";
 
     private LoopbackAuthServer() {}
