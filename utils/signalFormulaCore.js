@@ -340,9 +340,9 @@ export function buildSignalMessage(signal, result) {
         ``,
         `Indicative entry: $${fmt(signal.levels.entry)}`,
         `Stop Loss: $${fmt(signal.levels.stopLoss)} (-${signal.levels.stopPct.toFixed(2)}%)`,
-        `TP1 (1.5R): $${fmt(signal.levels.tp1)}`,
-        `TP2 (2.5R): $${fmt(signal.levels.tp2)}`,
-        `TP3 (3.5R): $${fmt(signal.levels.tp3)}`,
+        `TP1 (2R): $${fmt(signal.levels.tp1)}`,
+        `TP2 (3R): $${fmt(signal.levels.tp2)}`,
+        `TP3 (4R): $${fmt(signal.levels.tp3)}`,
         ``,
         `Trigger: ${result.triggerRule}`,
         `Invalidation: ${result.invalidationRule}`

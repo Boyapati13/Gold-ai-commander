@@ -432,7 +432,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             <div className="space-y-4">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-100">Order levels</h2>
-                <p className="text-xs text-slate-400">{liveSignal.verdict === 'NEUTRAL' ? 'No order today. Wait for a finished daily breakout.' : 'Confirm these on the live contract before you click.'}</p>
+                <p className="text-xs text-slate-400">{liveSignal.verdict === 'NEUTRAL' ? 'No order today. Wait for a daily close through the 20-day high or low.' : 'One position. Confirm the level on the live contract before you click.'}</p>
               </div>
 
               {liveSignal.verdict !== 'NEUTRAL' && <dl className="divide-y divide-white/[0.06]">
@@ -452,19 +452,19 @@ const SignalsView: React.FC<SignalsViewProps> = ({
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between py-3">
-                  <dt className="text-sm text-slate-400">Take Profit 1 (1.5R)</dt>
+                  <dt className="text-sm text-slate-400">Take Profit 1 (2R)</dt>
                   <dd className="font-mono text-sm font-medium text-emerald-400 tabular-nums">
                     ${fmtPrice(liveSignal.levels.tp1)}
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between py-3">
-                  <dt className="text-sm text-slate-400">Take Profit 2 (2.5R)</dt>
+                  <dt className="text-sm text-slate-400">Take Profit 2 (3R)</dt>
                   <dd className="font-mono text-sm font-medium text-emerald-400 tabular-nums">
                     ${fmtPrice(liveSignal.levels.tp2)}
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between py-3">
-                  <dt className="text-sm text-slate-400">Take Profit 3 (3.5R)</dt>
+                  <dt className="text-sm text-slate-400">Take Profit 3 (4R)</dt>
                   <dd className="font-mono text-sm font-medium text-emerald-300 tabular-nums">
                     ${fmtPrice(liveSignal.levels.tp3)}
                   </dd>

@@ -388,8 +388,8 @@ function classifyVerdict(score) {
 }
 
 function selectStrategy(_smc, _bb, _adx, _emaAligned, _rsi, verdict) {
-  if (!verdict || verdict === 'NEUTRAL') return 'Flat — wait for a daily Keltner breakout';
-  return 'Keltner breakout (20, 1.5 ATR) with the EMA stack';
+  if (!verdict || verdict === 'NEUTRAL') return 'Flat — wait for a daily close through the 20-day high or low';
+  return '20-day liquidity breakout with the 20/50 trend';
 }
 
 const YAHOO_BASES = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
@@ -744,38 +744,31 @@ export function computeTechnicalConfluence(candles, cfgLabel, flowFactor = null)
 
   if (flowFactor) factors.push(flowFactor);
 
-  // Use cleaner research-aligned score (overrides additive factors for decision)
-  const clean = computeCleanConfluence(
-    price, ema20, ema50, ema200, rsi, prevRsi,
-    macdNow, sigNow, histNow, histPrev, adx, vwap.vwap, smc
-  );
-  // Decision score is the daily Keltner breakout only. Context factors stay on screen.
-  // Nine years of GC=F: this breakout was positive in every walk-forward year.
-  // Sweeps, band fades, and intraday scores are not allowed to open a verdict.
-  const [atr20Prev, atr20Now] = lastTwoAtr(candles, 20);
-  const prevClose = candles.length > 1 ? candles[candles.length - 2].close : price;
-  const prevEma20 = ema20Arr.length > 1 ? ema20Arr[ema20Arr.length - 2] : ema20;
-  const kcUpper = ema20 + 1.5 * atr20Now;
-  const kcLower = ema20 - 1.5 * atr20Now;
-  const prevKcUpper = prevEma20 + 1.5 * atr20Prev;
-  const prevKcLower = prevEma20 - 1.5 * atr20Prev;
-  const longBreak = price > kcUpper && prevClose <= prevKcUpper;
-  const shortBreak = price < kcLower && prevClose >= prevKcLower;
+  // Decision is a daily close through the prior 20-day high or low,
+  // and only in the direction of the 20/50 trend. One position.
+  // Sweeps and intraday bars cannot open a verdict.
+  const prior = candles.slice(-21, -1);
+  const priorHigh = prior.length >= 20 ? Math.max(...prior.map((c) => c.high)) : null;
+  const priorLow = prior.length >= 20 ? Math.min(...prior.map((c) => c.low)) : null;
+  const trendUp = price > ema20 && ema20 > ema50;
+  const trendDown = price < ema20 && ema20 < ema50;
+  const longBreak = priorHigh !== null && price > priorHigh && trendUp;
+  const shortBreak = priorLow !== null && price < priorLow && trendDown;
   const daily = isDailyResearchLabel(cfgLabel);
   let decisionScore = 0;
-  let decisionNote = 'Flat. No daily Keltner breakout.';
+  let decisionNote = 'Flat. No daily close through the 20-day high or low.';
   if (!daily) {
-    decisionNote = 'Intraday is context only. A qualified signal is a daily Keltner breakout with the EMA stack.';
-  } else if (clean.notes.some((n) => n.startsWith('Full bullish') || n.startsWith('Above EMA50')) && longBreak) {
-    decisionScore = Math.min(36, Math.max(clean.score, 28));
-    decisionNote = 'Daily close crossed above the Keltner band with the EMA stack.';
-  } else if (clean.notes.some((n) => n.startsWith('Full bearish') || n.startsWith('Below EMA50')) && shortBreak) {
-    decisionScore = Math.max(-36, Math.min(clean.score, -28));
-    decisionNote = 'Daily close crossed below the Keltner band with the EMA stack.';
-  } else if (longBreak || shortBreak) {
-    decisionNote = 'Keltner cross without an EMA stack. Staying flat.';
+    decisionNote = 'Intraday is context only. A qualified signal is a daily close through the 20-day high or low with the 20/50 trend.';
+  } else if (longBreak) {
+    decisionScore = 28;
+    decisionNote = 'Daily close broke the prior 20-day high and the 20-day average is above the 50-day.';
+  } else if (shortBreak) {
+    decisionScore = -28;
+    decisionNote = 'Daily close broke the prior 20-day low and the 20-day average is below the 50-day.';
+  } else if (priorHigh !== null && (price > priorHigh || price < priorLow)) {
+    decisionNote = 'The 20-day level broke without the 20/50 trend. Staying flat.';
   } else {
-    decisionNote = 'Daily trend is not a fresh Keltner breakout. Staying flat.';
+    decisionNote = 'Daily close is still inside the prior 20 days. Staying flat.';
   }
   factors.push({
     name: 'Qualified setup',
@@ -789,12 +782,13 @@ export function computeTechnicalConfluence(candles, cfgLabel, flowFactor = null)
   const verdict = classifyVerdict(score);
   const confidence = Math.min(95, Math.max(20, Math.round(Math.abs(score) * 0.9 + 20)));
   const direction = verdict.includes('SELL') ? 'SHORT' : 'LONG';
-  const stopDist = Math.max(atr * 1.5, price * 0.002);
+  const barExtreme = direction === 'LONG' ? price - lastBar.low : lastBar.high - price;
+  const stopDist = Math.max(atr * 1.5, barExtreme, price * 0.002);
   const round = (v) => Number(v.toFixed(2));
   const stopLoss = round(direction === 'LONG' ? price - stopDist : price + stopDist);
-  const tp1 = round(direction === 'LONG' ? price + stopDist * 1.5 : price - stopDist * 1.5);
-  const tp2 = round(direction === 'LONG' ? price + stopDist * 2.5 : price - stopDist * 2.5);
-  const tp3 = round(direction === 'LONG' ? price + stopDist * 3.5 : price - stopDist * 3.5);
+  const tp1 = round(direction === 'LONG' ? price + stopDist * 2 : price - stopDist * 2);
+  const tp2 = round(direction === 'LONG' ? price + stopDist * 3 : price - stopDist * 3);
+  const tp3 = round(direction === 'LONG' ? price + stopDist * 4 : price - stopDist * 4);
   const matchedStrategy = selectStrategy(smc, bb, adx, emaAligned, rsi, verdict);
 
   const atrPct = price > 0 ? Number(((atr / price) * 100).toFixed(3)) : 0;
@@ -826,9 +820,9 @@ export function computeTechnicalConfluence(candles, cfgLabel, flowFactor = null)
       atr: round(atr),
       stopDistance: round(stopDist),
       stopPct: Number(((stopDist / price) * 100).toFixed(2)),
-      rrTP1: 1.5,
-      rrTP2: 2.5,
-      rrTP3: 3.5,
+      rrTP1: 2,
+      rrTP2: 3,
+      rrTP3: 4,
     },
     indicators: {
       ema20: round(ema20),

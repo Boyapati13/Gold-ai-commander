@@ -66,7 +66,7 @@ test('computeTechnicalConfluence generates futures levels and factors without lo
   const res = computeTechnicalConfluence(candles, '15m');
   assert.equal(res.score, 0);
   assert.equal(res.verdict, 'NEUTRAL');
-  assert.equal(res.matchedStrategy, 'Flat — wait for a daily Keltner breakout');
+  assert.equal(res.matchedStrategy, 'Flat — wait for a daily close through the 20-day high or low');
   assert.ok(res.levels.stopLoss < res.levels.entry);
   assert.ok(res.levels.tp2 > res.levels.entry);
   assert.ok(res.factors.length >= 6);

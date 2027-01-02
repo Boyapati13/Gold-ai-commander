@@ -68,7 +68,7 @@ export const BACKTEST_STRATEGIES = [
   {
     id: 'confluence',
     name: '6-Factor Confluence Engine (App Brain)',
-    description: 'Daily decision score used by the desk: a fresh Keltner cross is required, and only in the direction of the EMA stack. Otherwise the bar is flat.',
+    description: 'Daily decision used by the desk: a close through the prior 20-day high or low, only with the 20/50 trend. One position, 2R target, flat after 20 sessions.',
   },
   {
     id: 'ema_pullback',
@@ -453,12 +453,13 @@ function computeConfluenceScoreAt(candles, ind, i) {
   if (emaBias > 0 && c.low < swingLow && c.close > swingLow) score += 8;
   else if (emaBias < 0 && c.high > swingHigh && c.close < swingHigh) score -= 8;
 
-  const prev = candles[i - 1];
-  const longBreak = prev && price > ind.kcUpper[i] && prev.close <= ind.kcUpper[i - 1];
-  const shortBreak = prev && price < ind.kcLower[i] && prev.close >= ind.kcLower[i - 1];
-  if (!(emaBias > 0 && longBreak) && !(emaBias < 0 && shortBreak)) return 0;
+  const hi = ind.highestPrev(i, 20);
+  const lo = ind.lowestPrev(i, 20);
+  const longBreak = price > hi && price > ema20 && ema20 > ema50;
+  const shortBreak = price < lo && price < ema20 && ema20 < ema50;
+  if (!longBreak && !shortBreak) return 0;
 
-  return Math.max(-100, Math.min(100, Math.round(score)));
+  return longBreak ? Math.max(28, Math.min(36, score)) : Math.min(-28, Math.max(-36, score));
 }
 
 
@@ -471,7 +472,6 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
     rrTarget = 2.5,
     atrStopMult = 1.5,
     initialEquity = 10000,
-    confluenceThreshold = 28,
     allowShorts = true,
   } = options;
 
@@ -544,11 +544,12 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
       const stopDist = pendingEntry.stopDist;
       if (stopDist > entry * 0.0005) {
         const stop = dir === 'LONG' ? entry - stopDist : entry + stopDist;
+        const rewardR = pendingEntry.rr ?? rrTarget;
         const tp =
-          pendingEntry.useFixedTP && rrTarget > 0
+          pendingEntry.useFixedTP && rewardR > 0
             ? dir === 'LONG'
-              ? entry + stopDist * rrTarget
-              : entry - stopDist * rrTarget
+              ? entry + stopDist * rewardR
+              : entry - stopDist * rewardR
             : null;
         position = {
           direction: dir,
@@ -596,9 +597,10 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
           if (isLong && bar.close < ind.kijun[i]) pendingExit = 'Kijun-sen Exit';
           else if (!isLong && bar.close > ind.kijun[i]) pendingExit = 'Kijun-sen Exit';
         } else if (strategyId === 'confluence') {
-          const revScore = computeConfluenceScoreAt(candles, ind, i);
-          if ((isLong && revScore <= -26) || (!isLong && revScore >= 26)) {
-            pendingExit = 'Signal Reversal';
+          if (i - position.entryIdx >= 20) pendingExit = '20-day time exit';
+          else {
+            const revScore = computeConfluenceScoreAt(candles, ind, i);
+            if ((isLong && revScore <= -26) || (!isLong && revScore >= 26)) pendingExit = 'Signal Reversal';
           }
         } else if (strategyId === 'bb_mean_reversion') {
           if ((isLong && bar.high >= ind.bbMid[i-1]) || (!isLong && bar.low <= ind.bbMid[i-1])) {
@@ -715,11 +717,14 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
           pendingEntry = { direction: 'SHORT', stopDist: atr20 * 2, useFixedTP: false };
         }
       } else if (strategyId === 'confluence') {
-        const score = computeConfluenceScoreAt(candles, ind, i);
-        if (score >= confluenceThreshold) {
-          pendingEntry = { direction: 'LONG', stopDist: atr * atrStopMult, useFixedTP: true };
-        } else if (allowShorts && score <= -confluenceThreshold) {
-          pendingEntry = { direction: 'SHORT', stopDist: atr * atrStopMult, useFixedTP: true };
+        const hi = ind.highestPrev(i, 20);
+        const lo = ind.lowestPrev(i, 20);
+        const bull = bar.close > ind.ema20[i] && ind.ema20[i] > ind.ema50[i];
+        const bear = bar.close < ind.ema20[i] && ind.ema20[i] < ind.ema50[i];
+        if (bar.close > hi && bull) {
+          pendingEntry = { direction: 'LONG', stopDist: Math.max(bar.close - bar.low, atr * 1.5), useFixedTP: true, rr: 2 };
+        } else if (allowShorts && bar.close < lo && bear) {
+          pendingEntry = { direction: 'SHORT', stopDist: Math.max(bar.high - bar.close, atr * 1.5), useFixedTP: true, rr: 2 };
         }
       } else if (strategyId === 'ema_pullback') {
         const bullStack = ind.ema20[i] > ind.ema50[i] && ind.ema50[i] > ind.ema200[i];
@@ -884,5 +889,34 @@ export function compareBacktestHistory(history,opts) {
     buyAndHoldPct,topStrategyId:chosen?.strategyId??null,selectionMethod:'development-only-v2',validationStatus,
     holdout:holdout?{strategyId:chosen.strategyId,base:metrics(holdout),stress:metrics(stress),stressFeePct:opts.feePctRoundTrip*2}:null,
     results,executionAllowed:false
+  };
+}
+
+export function scoreEveryStrategy(history, opts) {
+  const candles = history.candles;
+  if (!candles || candles.length < 240) throw new Error('Insufficient historical candles.');
+  const ind = precomputeIndicators(candles);
+  const startIdx = 205;
+  const splitIdx = startIdx + Math.floor((candles.length - startIdx) * 0.6);
+  const intraday = ['asian_box_brk', 'lon_orb_1h', 'kz_box_20_10'];
+  const list = BACKTEST_STRATEGIES.filter((meta) => ['5m', '15m', '1h'].includes(opts.interval) || !intraday.includes(meta.id));
+  const rows = list.map((meta) => {
+    const dev = simulateSlice(candles, ind, meta.id, startIdx, splitIdx, opts);
+    const oos = simulateSlice(candles, ind, meta.id, splitIdx, candles.length, opts);
+    return {
+      id: meta.id, name: meta.name,
+      devTrades: dev.totalTrades, devExp: rounded(dev.expectancyR), devPf: rounded(dev.profitFactor), devRet: rounded(dev.netReturnPct), devDd: rounded(dev.maxDrawdownPct),
+      oosTrades: oos.totalTrades, oosExp: rounded(oos.expectancyR), oosPf: rounded(oos.profitFactor), oosRet: rounded(oos.netReturnPct), oosDd: rounded(oos.maxDrawdownPct),
+    };
+  });
+  return {
+    interval: opts.interval,
+    from: new Date(candles[startIdx].time).toISOString().slice(0, 10),
+    split: new Date(candles[splitIdx].time).toISOString().slice(0, 10),
+    to: new Date(candles[candles.length - 1].time).toISOString().slice(0, 10),
+    bars: candles.length,
+    devBuyHoldPct: rounded((candles[splitIdx - 1].close / candles[startIdx].open - 1) * 100),
+    holdoutBuyHoldPct: rounded((candles[candles.length - 1].close / candles[splitIdx].open - 1) * 100),
+    rows,
   };
 }

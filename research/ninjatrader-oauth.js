@@ -473,7 +473,7 @@ export async function queryGoldMarketData(connector,environment,interval,now=Dat
     updatedAt:new Date().toISOString(),allowedTools,contracts:{gc,mgc},snapshots:{gc:gcSnapshot,mgc:mgcSnapshot},
     dom:summarizeDom(dom,gc),historyBars:candles.length,candles:candles.slice(-240),intervalKey:interval,analysis:chartAnalysis,dailyDecision,
     quoteObservedAt:gcSnapshot?.observedAt??null,quoteAgeSeconds:Number.isFinite(observed)?Math.max(0,Math.floor((Date.now()-observed)/1000)):null,
-    executionEnabled:false,warning:!gcSnapshot?.observedAt?'Provider quote timestamp missing; the daily decision is blocked.':!dailyDecision?'Need 200 completed daily bars on this GC contract before a live decision.':live?'Live fixed-expiry GC. The decision is the completed daily Keltner breakout. Place the order yourself in NinjaTrader.':'Demo data. Switch the connection to Live before using this decision in the market.'};
+    executionEnabled:false,warning:!gcSnapshot?.observedAt?'Provider quote timestamp missing; the daily decision is blocked.':!dailyDecision?'Need 200 completed daily bars on this GC contract before a live decision.':live?'Live fixed-expiry GC. The decision is a completed daily close through the prior 20-day high or low, with the 20/50 trend. Place the order yourself in NinjaTrader.':'Demo data. Switch the connection to Live before using this decision in the market.'};
 }
 export async function fetchNinjaTraderGoldFeed(accessToken,environment='demo',interval='15m') {
   return withBrokerClient(accessToken,environment,connector=>queryGoldMarketData(connector,environment,interval));
