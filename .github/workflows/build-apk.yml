@@ -36,9 +36,10 @@ jobs:
 
       - name: Keep the same signing key across builds
         run: |
-          mkdir -p "$HOME/.android"
+          mkdir -p "$HOME/.android" "$HOME/.config/.android"
           if [ -f scripts/debug.keystore ]; then
             cp scripts/debug.keystore "$HOME/.android/debug.keystore"
+            cp scripts/debug.keystore "$HOME/.config/.android/debug.keystore"
           fi
 
       - name: Install dependencies
