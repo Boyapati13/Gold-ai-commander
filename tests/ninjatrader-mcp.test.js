@@ -56,8 +56,9 @@ test('computeTechnicalConfluence generates futures levels and factors without lo
     };
   });
   const res = computeTechnicalConfluence(candles, '15m');
-  assert.ok(res.score > 0);
-  assert.ok(['BUY', 'STRONG BUY'].includes(res.verdict));
+  assert.equal(res.score, 0);
+  assert.equal(res.verdict, 'NEUTRAL');
+  assert.equal(res.matchedStrategy, 'Flat — wait for a daily Keltner breakout');
   assert.ok(res.levels.stopLoss < res.levels.entry);
   assert.ok(res.levels.tp2 > res.levels.entry);
   assert.ok(res.factors.length >= 6);

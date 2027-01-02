@@ -68,7 +68,7 @@ export const BACKTEST_STRATEGIES = [
   {
     id: 'confluence',
     name: '6-Factor Confluence Engine (App Brain)',
-    description: 'Research-aligned cleaner score: prioritizes EMA trend stack, confirmation-only RSI/MACD/ADX, SMC only when aligned with trend.',
+    description: 'Daily decision score used by the desk: a fresh Keltner cross is required, and only in the direction of the EMA stack. Otherwise the bar is flat.',
   },
   {
     id: 'ema_pullback',
@@ -452,6 +452,11 @@ function computeConfluenceScoreAt(candles, ind, i) {
   const swingLow = ind.lowestPrev(i - 2, 28);
   if (emaBias > 0 && c.low < swingLow && c.close > swingLow) score += 8;
   else if (emaBias < 0 && c.high > swingHigh && c.close < swingHigh) score -= 8;
+
+  const prev = candles[i - 1];
+  const longBreak = prev && price > ind.kcUpper[i] && prev.close <= ind.kcUpper[i - 1];
+  const shortBreak = prev && price < ind.kcLower[i] && prev.close >= ind.kcLower[i - 1];
+  if (!(emaBias > 0 && longBreak) && !(emaBias < 0 && shortBreak)) return 0;
 
   return Math.max(-100, Math.min(100, Math.round(score)));
 }
