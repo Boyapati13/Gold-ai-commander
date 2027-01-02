@@ -213,6 +213,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
         </button>
       </header>
 
+      {!live.linked && <SignIn onDone={() => { void refresh(); }} />}
+
       <div className="desk-tabs" role="tablist" aria-label="Desk">
         <button type="button" role="tab" aria-selected={tab === 'DECISION'} onClick={() => setTab('DECISION')}>
           <Activity aria-hidden="true" /> Decision
@@ -228,7 +230,6 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
             <Book name="Gold" code="GC=F" unit="MGC $10 · GC $100 a point" signal={gold} error={goldError} live={live.books.gold} />
             <Book name="Nasdaq" code="NQ=F" unit="MNQ $2 · NQ $20 a point" signal={nasdaq} error={nasdaqError} live={live.books.nasdaq} />
           </div>
-          {!live.linked && <SignIn onDone={() => { void refresh(); }} />}
           <div className="desk-actions">
             <button type="button" onClick={toggleSound} aria-pressed={sound}>
               {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}

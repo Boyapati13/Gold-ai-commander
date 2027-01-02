@@ -292,7 +292,7 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
                 type="button"
                 onClick={handleConnectNinjaTrader}
                 disabled={connecting}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-4 py-2 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-gold-500 px-4 py-3 text-lg font-bold text-[#1a1610] hover:bg-gold-400 disabled:opacity-50 sm:w-auto"
               >
                 <Plug className="h-3.5 w-3.5" />
                 {connecting ? 'Waiting for sign-in…' : 'Sign in'}
