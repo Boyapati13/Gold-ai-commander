@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
-import { fetchLiveBooks, fetchParallelDesk, type LiveBookQuote, type LiveBooks } from '../services/signalService';
+import { fetchLiveBooks, fetchParallelDesk, fetchNinjaTraderAuthUrl, openDeviceBrowser, readDeskOrigin, saveDeskOrigin, watchNinjaTraderReturn, redeemNinjaTraderHandoff, type LiveBookQuote, type LiveBooks } from '../services/signalService';
 import {
   AlertSoundSettings,
   loadAlertSoundSettings,
@@ -70,6 +70,84 @@ function Book({
       )}
       <p className="book-foot">{unit}. One position.</p>
     </article>
+  );
+}
+
+function SignIn({ onDone }: { onDone: () => void }) {
+  const onDevice = typeof window !== 'undefined' && Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+  const [env, setEnv] = useState<'live' | 'demo'>('live');
+  const [origin, setOrigin] = useState(readDeskOrigin);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => watchNinjaTraderReturn((code) => {
+    void redeemNinjaTraderHandoff(code).then(onDone).catch((err: Error) => setError(err.message || 'Sign-in did not finish.')).finally(() => setBusy(false));
+  }), [onDone]);
+
+  const signIn = async () => {
+    setError(null);
+    setBusy(true);
+    if (onDevice) {
+      try {
+        const saved = saveDeskOrigin(origin);
+        setOrigin(saved);
+        openDeviceBrowser(`${saved}/auth/ninjatrader/start?env=${env}`);
+      } catch (err) {
+        setBusy(false);
+        setError(err instanceof Error ? err.message : 'Enter the desk address, starting with https://');
+      }
+      return;
+    }
+    const popup = window.open('about:blank', 'ninjatrader_oauth', 'width=580,height=720');
+    if (!popup) {
+      setBusy(false);
+      setError('Allow the sign-in window.');
+      return;
+    }
+    popup.document.body.textContent = 'Opening NinjaTrader sign-in…';
+    try {
+      const auth = await fetchNinjaTraderAuthUrl(env);
+      if (auth.error || !auth.url) throw new Error(auth.error || 'Sign-in could not start.');
+      const url = new URL(auth.url);
+      if (url.origin !== 'https://web.ninjatrader.com' || url.searchParams.get('env') !== env) throw new Error('Unexpected sign-in page.');
+      popup.location.href = url.href;
+      const timer = window.setInterval(() => {
+        if (!popup.closed) return;
+        window.clearInterval(timer);
+        setBusy(false);
+        onDone();
+      }, 500);
+    } catch (err) {
+      popup.close();
+      setBusy(false);
+      setError(err instanceof Error ? err.message : 'Sign-in could not start.');
+    }
+  };
+
+  return (
+    <section className="sign-in" aria-label="Sign in">
+      <div>
+        <h2>Sign in</h2>
+        <p>NinjaTrader or Tradovate. Quotes only. This app does not send an order.</p>
+      </div>
+      {onDevice && (
+        <input
+          value={origin}
+          onChange={(event) => setOrigin(event.target.value)}
+          placeholder="https://your-desk"
+          aria-label="Desk address"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+      )}
+      <div className="sign-in-row">
+        <button type="button" aria-pressed={env === 'live'} onClick={() => setEnv('live')}>Live</button>
+        <button type="button" aria-pressed={env === 'demo'} onClick={() => setEnv('demo')}>Demo</button>
+        <button type="button" className="sign-in-go" onClick={() => void signIn()} disabled={busy}>{busy ? 'Waiting' : 'Sign in'}</button>
+      </div>
+      {error && <p className="sign-in-error">{error}</p>}
+    </section>
   );
 }
 
@@ -150,6 +228,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
             <Book name="Gold" code="GC=F" unit="MGC $10 · GC $100 a point" signal={gold} error={goldError} live={live.books.gold} />
             <Book name="Nasdaq" code="NQ=F" unit="MNQ $2 · NQ $20 a point" signal={nasdaq} error={nasdaqError} live={live.books.nasdaq} />
           </div>
+          {!live.linked && <SignIn onDone={() => { void refresh(); }} />}
           <div className="desk-actions">
             <button type="button" onClick={toggleSound} aria-pressed={sound}>
               {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}

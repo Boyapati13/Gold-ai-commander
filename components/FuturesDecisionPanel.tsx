@@ -291,11 +291,11 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
               <button
                 type="button"
                 onClick={handleConnectNinjaTrader}
-                disabled={connecting || (!onDevice && !ntStatus?.oauthConfigured)}
+                disabled={connecting}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-4 py-2 text-xs font-semibold text-[#0b0e12] transition-colors hover:bg-gold-400 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <Plug className="h-3.5 w-3.5" />
-                {connecting ? 'Waiting for NinjaTrader Login...' : `Connect NinjaTrader (${ntEnv.toUpperCase()})`}
+                {connecting ? 'Waiting for sign-in…' : 'Sign in'}
               </button>
             )}
 
