@@ -122,6 +122,24 @@ export async function fetchNasdaqDaily(): Promise<LiveSignal> {
   return analyzeAssetSignal('NQ=F', '1d');
 }
 
+export async function fetchParallelDesk(): Promise<{
+  gold: LiveSignal | null;
+  nasdaq: LiveSignal | null;
+  goldError: string | null;
+  nasdaqError: string | null;
+}> {
+  const [gold, nasdaq] = await Promise.all([
+    fetchLiveSignal('GC=F', '1d').then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const, value: null })),
+    fetchNasdaqDaily().then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const, value: null })),
+  ]);
+  return {
+    gold: gold.ok ? gold.value : null,
+    nasdaq: nasdaq.ok ? nasdaq.value : null,
+    goldError: gold.ok ? null : 'Gold daily bar unavailable.',
+    nasdaqError: nasdaq.ok ? null : 'Nasdaq daily bar unavailable.',
+  };
+}
+
 export async function fetchSignalScanner(): Promise<ScannerResponse> {
   const api = await tryApiJson<ScannerResponse>('/api/signals/scanner');
   if (api?.assets?.length === 1 && api.assets[0].asset === 'GC=F' && api.assets[0].timeframes?.length === 5 && api.assets[0].timeframes.every(c => c.signal?.asset === 'GC=F' && c.signal.sourceType === 'COMEX_PUBLIC' && c.signal.marketStatus?.executionEligible === false)) return api;

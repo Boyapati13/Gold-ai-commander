@@ -10,9 +10,9 @@ export default {
         mono: ['IBM Plex Mono', 'ui-monospace', 'monospace'],
       },
       colors: {
-        canvas: '#0b0e12', surface: '#11161d', elevated: '#161c25',
+        canvas: '#101310', surface: '#171c18', elevated: '#1e2620',
         line: 'rgba(255,255,255,0.08)',
-        gold: { 200: '#f5e1a9', 300: '#f0d48b', 400: '#e5be5c', 500: '#d4a843', 600: '#b3892c', 700: '#906a22', 900: '#4a3717' },
+        gold: { 200: '#efe4d2', 300: '#e4d3b4', 400: '#d7c4a1', 500: '#b7a484', 600: '#8f8268', 700: '#6e6450', 900: '#3a3428' },
       },
     },
   },

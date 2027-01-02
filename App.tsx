@@ -61,13 +61,13 @@ const App: React.FC = () => {
             <div className="flex min-w-0 items-center gap-3">
               <div className="lg:hidden"><BrandMark /></div>
               <div className="min-w-0">
-                <div className="truncate text-[11px] font-medium text-slate-400 lg:hidden">Aurum Gold Desk</div>
+                <div className="truncate text-[11px] font-medium text-slate-400 lg:hidden">Parallel desk</div>
                 <div className="truncate font-display text-base font-bold tracking-tight sm:text-lg">{page.label}</div>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-300 sm:flex">
-                Daily decision
+                Daily · GC and NQ
               </span>
               <button type="button" onClick={updater.swNeedRefresh || updater.webVersionChanged ? updater.applyWebUpdate : updater.checkNow}
                 disabled={updater.checking} aria-label={hasUpdate ? 'App update ready' : 'Check for app updates'}

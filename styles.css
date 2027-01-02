@@ -4,11 +4,13 @@
 
 :root {
   color-scheme: dark;
-  --canvas: #0b0e12;
-  --surface: #11161d;
-  --edge: #242d37;
-  --gold: #e5be5c;
-  --muted: #9aa8b8;
+  --canvas: #101310;
+  --surface: #171c18;
+  --edge: #2a332c;
+  --gold: #d7c4a1;
+  --muted: #9aa79c;
+  --buy: #8fbfa2;
+  --sell: #e09a96;
 }
 html, body, #root { height: 100%; margin: 0; background: var(--canvas); color: #f1f5f9; }
 body { font-family: 'DM Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
@@ -60,10 +62,41 @@ button:disabled { cursor: not-allowed; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
-/* Aurum workspace: information-first gold/dark palette, enlarged touch targets. */
-:root { --canvas:#0a0d13; --surface:#121821; --gold:#e8c373; }
+/* Parallel desk */
+.desk { max-width: 1080px; margin: 0 auto; padding: 20px 16px 32px; display: grid; gap: 16px; }
+.desk-top, .book-head, .desk-actions, .desk-tabs { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.desk-kicker, .book-kicker, .book-foot, .desk-note, .book-meta, .book-rule { color: var(--muted); }
+.desk-kicker, .book-kicker { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.desk h1, .book h2 { margin: 4px 0 0; font-family: Manrope, sans-serif; letter-spacing: -0.03em; }
+.desk h1 { font-size: 32px; line-height: 1.1; }
+.desk-refresh, .desk-tabs button, .desk-actions button { min-height: 44px; border-radius: 10px; border: 1px solid var(--edge); background: var(--surface); color: #e8eee9; font-weight: 650; }
+.desk-refresh, .desk-actions button { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; }
+.desk-refresh:disabled { opacity: .55; }
+.desk-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; }
+.desk-tabs button { justify-content: center; gap: 8px; background: transparent; border-color: transparent; color: var(--muted); }
+.desk-tabs button[aria-selected="true"] { background: #222922; color: #f4f7f4; }
+.book-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.book { min-width: 0; padding: 18px; border: 1px solid var(--edge); border-radius: 16px; background: var(--surface); display: grid; gap: 8px; }
+.book-buy { box-shadow: inset 3px 0 var(--buy); }
+.book-sell { box-shadow: inset 3px 0 var(--sell); }
+.book-verdict { margin: 0; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--edge); font-size: 12px; font-weight: 750; letter-spacing: .04em; }
+.book-verdict.is-buy { color: var(--buy); }
+.book-verdict.is-sell { color: var(--sell); }
+.book-close { margin: 4px 0 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: clamp(32px, 5vw, 46px); line-height: 1; font-weight: 560; }
+.book-meta, .book-rule, .book-flat, .book-foot, .desk-note { margin: 0; font-size: 13px; line-height: 1.45; }
+.book-levels { display: grid; gap: 8px; margin: 6px 0 0; }
+.book-levels div { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid var(--edge); }
+.book-levels dt { color: var(--muted); }
+.book-levels dd { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+.desk-actions { justify-content: flex-start; }
+.spin { animation: toast-in .8s linear infinite; }
+@media (max-width: 720px) {
+  .book-grid, .desk-top { grid-template-columns: 1fr; display: grid; }
+  .desk h1 { font-size: 28px; }
+}
+:root { --canvas:#101310; --surface:#171c18; --gold:#d7c4a1; }
 .app-shell { background:var(--canvas); }
-.app-content { background:radial-gradient(ellipse at 68% 0%, #171a24 0%, #0b0e14 46%, #0a0d13 78%); }
+.app-content { background:#101310; }
 .app-header { background:linear-gradient(90deg,#121721,#0e141b); box-shadow:0 6px 25px #0000001a; }
 .desktop-sidebar { background:linear-gradient(180deg,#121721,#0e131a 65%); }
 .nav-item[aria-current="page"] { background:linear-gradient(95deg,#dcc17b19,#d4a84308); border-color:#d6b66e2e; box-shadow:inset 3px 0 #e6c576; }

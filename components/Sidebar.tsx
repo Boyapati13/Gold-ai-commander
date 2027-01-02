@@ -126,7 +126,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         <div className="border-t border-white/[0.08] px-4 py-4 space-y-2.5">
           <div className="flex items-center justify-between px-1 text-xs">
             <span className="text-slate-500">Market</span>
-            <span className="font-mono font-semibold text-gold-400">COMEX GC=F</span>
+            <span className="font-mono font-semibold text-gold-400">GC + NQ</span>
           </div>
           <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
             <span className="font-mono tabular-nums">

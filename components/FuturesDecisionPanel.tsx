@@ -339,15 +339,6 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
               <div className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300">No daily decision yet. The live contract needs 200 completed daily bars.</div>
             )}
             <p className="text-xs text-slate-400">{ntFeed.warning || 'Read-only broker data. Orders stay in NinjaTrader.'}</p>
-            {ntFeed.intervalKey === selectedInterval && ntFeed.candles && ntFeed.candles.length > 0 && <BrokerCandleChart candles={ntFeed.candles} />}
-            {ntFeed.analysis && ntFeed.intervalKey === selectedInterval && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div><span className="text-slate-500">Research verdict</span><div className="font-semibold text-slate-200">{ntFeed.analysis.verdict}</div></div>
-                <div><span className="text-slate-500">Confluence</span><div className="font-mono text-slate-200">{ntFeed.analysis.score}/100</div></div>
-                <div><span className="text-slate-500">RSI</span><div className="font-mono text-slate-200">{ntFeed.analysis.indicators.rsi.toFixed(1)}</div></div>
-                <div><span className="text-slate-500">ATR</span><div className="font-mono text-slate-200">{fmtPrice(ntFeed.analysis.levels.atr)}</div></div>
-              </div>
-            )}
           </div>
         )}
         {/* Authenticated NinjaTrader Live Broker Telemetry */}
