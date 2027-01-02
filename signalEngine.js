@@ -401,7 +401,7 @@ export async function fetchYahooFuturesCandles(symbol = 'GC=F', interval = '15m'
   const hit = getCached(key, CACHE_TTL_MS);
   if (hit) return hit;
   const yahooIv = interval === '4h' ? '1h' : interval;
-  const range = ({'5m':'5d','15m':'1mo','1h':'3mo','4h':'6mo','1d':'2y'})[interval];
+  const range = ({'5m':'60d','15m':'60d','1h':'2y','4h':'2y','1d':'10y'})[interval];
   let lastError;
   for (const base of YAHOO_BASES) {
     try {
@@ -1007,7 +1007,7 @@ export async function runFuturesScanner() {
   if (cached) return cached;
   if (futuresScanInFlight) return futuresScanInFlight;
   futuresScanInFlight = (async () => {
-    const timeframes = await Promise.all(
+    const settled = await Promise.allSettled(
       SUPPORTED_INTERVALS.map(async (iv) => {
         const sig = await analyzeGoldFuturesSignal(iv);
         return {
@@ -1026,6 +1026,11 @@ export async function runFuturesScanner() {
         };
       })
     );
+    const timeframes = settled.filter((item) => item.status === 'fulfilled').map((item) => item.value);
+    if (!timeframes.some((item) => item.intervalKey === '1d')) {
+      const failed = settled.find((item) => item.status === 'rejected');
+      throw failed?.reason || new Error('Daily GC=F history unavailable');
+    }
     return setCached('futures_scanner', {
       updatedAt: new Date().toISOString(),
       instrument: 'GC=F',
