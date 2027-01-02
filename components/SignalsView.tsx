@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Newspaper, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
-import { fetchLiveBooks, fetchParallelDesk, fetchNinjaTraderAuthUrl, openDeviceBrowser, watchNinjaTraderReturn, type LiveBookQuote, type LiveBooks } from '../services/signalService';
-import { beginDeviceSignIn, finishDeviceSignIn, signInFailure } from '../services/deviceOAuth.js';
+import { fetchLiveBooks, fetchParallelDesk, type LiveBookQuote, type LiveBooks } from '../services/signalService';
 import {
   AlertSoundSettings,
   loadAlertSoundSettings,
@@ -31,7 +30,7 @@ function money(value: number | undefined) {
 }
 
 function Book({
-  name, code, unit, signal, error, live,
+  name, code, unit, signal, error, live, linked,
 }: {
   name: string;
   code: string;
@@ -39,6 +38,7 @@ function Book({
   signal: LiveSignal | null;
   error: string | null;
   live: LiveBookQuote | null;
+  linked: boolean;
 }) {
   const verdict = signal?.verdict ?? (error ? 'UNAVAILABLE' : 'LOADING');
   const sell = verdict.includes('SELL');
@@ -57,7 +57,7 @@ function Book({
         {signal ? `Finished daily close. The quote ${money(signal.price)} is not the order.` : error || 'Waiting for the daily bar.'}
       </p>
       <p className="book-live">
-        {live?.last ? `${live.symbol} live ${money(live.last)} · bid ${money(live.bid ?? undefined)} · ask ${money(live.ask ?? undefined)}` : 'Live contract not linked'}
+        {live?.last ? `${live.symbol} ${live.delayed === false ? 'live' : 'quote'} ${money(live.last)} · bid ${money(live.bid ?? undefined)} · ask ${money(live.ask ?? undefined)}` : linked ? 'Signed in. Waiting for the first quote.' : 'Live contract not linked'}
       </p>
       <p className="book-rule">{signal?.matchedStrategy || 'Close through the prior 20-day high or low, with the 20/50 trend.'}</p>
       {signal && (buy || sell) ? (
@@ -74,98 +74,23 @@ function Book({
   );
 }
 
-function SignIn({ onDone }: { onDone: () => void }) {
-  const onDevice = typeof window !== 'undefined' && Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
-  const [env, setEnv] = useState<'live' | 'demo'>('live');
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { busyRef.current = busy; }, [busy]);
-
-  useEffect(() => watchNinjaTraderReturn((url) => {
-    const returned = new URL(url);
-    const code = returned.searchParams.get('code') || '';
-    const state = returned.searchParams.get('state') || '';
-    if (!code || !state) {
-      setBusy(false);
-      setError(signInFailure(returned.searchParams.get('error') || ''));
-      return;
-    }
-    void finishDeviceSignIn(code, state).then(() => onDone()).catch((err: Error) => setError(err.message || 'Sign-in did not finish.')).finally(() => setBusy(false));
-  }), [onDone]);
-
-  useEffect(() => {
-    let left = false;
-    const resume = () => {
-      if (!left || !busyRef.current) { left = false; return; }
-      left = false;
-      setBusy(false);
-      setError((current) => current || signInFailure('access_denied'));
-    };
-    const onVis = () => {
-      if (document.visibilityState === 'hidden') left = true;
-      if (document.visibilityState === 'visible') resume();
-    };
-    document.addEventListener('visibilitychange', onVis);
-    const App = (window as unknown as { Capacitor?: { registerPlugin?: (name: string) => { addListener?: (event: string, cb: (state: { isActive?: boolean }) => void) => Promise<{ remove?: () => void }> } } }).Capacitor?.registerPlugin?.('App');
-    let remove = () => undefined;
-    void App?.addListener?.('appStateChange', (state) => {
-      if (!state?.isActive) left = true;
-      else resume();
-    }).then((handle) => { remove = () => handle?.remove?.(); });
-    return () => { document.removeEventListener('visibilitychange', onVis); remove(); };
-  }, []);
-
-  const signIn = async () => {
-    setError(null);
-    setBusy(true);
-    if (onDevice) {
-      try {
-        openDeviceBrowser(await beginDeviceSignIn(env));
-      } catch (err) {
-        setBusy(false);
-        setError(err instanceof Error ? err.message : 'Sign-in could not start.');
-      }
-      return;
-    }
-    const popup = window.open('about:blank', 'ninjatrader_oauth', 'width=580,height=720');
-    if (!popup) {
-      setBusy(false);
-      setError('Allow the sign-in window.');
-      return;
-    }
-    popup.document.body.textContent = 'Opening NinjaTrader sign-in…';
-    try {
-      const auth = await fetchNinjaTraderAuthUrl(env);
-      if (auth.error || !auth.url) throw new Error(auth.error || 'Sign-in could not start.');
-      const url = new URL(auth.url);
-      if (url.origin !== 'https://web.ninjatrader.com' || url.searchParams.get('env') !== env) throw new Error('Unexpected sign-in page.');
-      popup.location.href = url.href;
-      const timer = window.setInterval(() => {
-        if (!popup.closed) return;
-        window.clearInterval(timer);
-        setBusy(false);
-        onDone();
-      }, 500);
-    } catch (err) {
-      popup.close();
-      setBusy(false);
-      setError(err instanceof Error ? err.message : 'Sign-in could not start.');
-    }
-  };
-
+function DeskNote({ onDevice }: { onDevice: boolean }) {
   return (
-    <section className="sign-in" aria-label="Sign in">
+    <section className="sign-in" aria-label="Desk connection">
       <div>
-        <h2>Sign in</h2>
-        <p>Opens NinjaTrader. Quotes only. This app does not send an order.</p>
+        <h2>{onDevice ? 'Desktop desk' : 'Sign in'}</h2>
+        <p>
+          {onDevice
+            ? 'This phone does not open NinjaTrader. The desk signs in like a desktop browser, then sends the gold and Nasdaq quotes here over HTTPS. This app does not send an order.'
+            : 'Sign in once in this browser. The phone then reads the quotes over HTTPS. This screen does not send an order.'}
+        </p>
       </div>
-      <div className="sign-in-row">
-        <button type="button" aria-pressed={env === 'live'} onClick={() => setEnv('live')}>Live</button>
-        <button type="button" aria-pressed={env === 'demo'} onClick={() => setEnv('demo')}>Demo</button>
-        <button type="button" className="sign-in-go" onClick={() => { if (busy) { setBusy(false); return; } void signIn(); }}>{busy ? 'Waiting' : 'Sign in'}</button>
-      </div>
-      {error && <p className="sign-in-error">{error}</p>}
+      {!onDevice && (
+        <div className="sign-in-row">
+          <a href="/auth/ninjatrader/start?env=live">Live</a>
+          <a href="/auth/ninjatrader/start?env=demo">Demo</a>
+        </div>
+      )}
     </section>
   );
 }
@@ -179,6 +104,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
   const [loading, setLoading] = useState(true);
   const [sound, setSound] = useState<boolean>(() => settings.alertsEnabled && loadAlertSoundSettings().enabled);
   const [live, setLive] = useState<LiveBooks>({ linked: false, books: { gold: null, nasdaq: null } });
+  const onDevice = typeof window !== 'undefined' && Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -232,7 +158,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
         </button>
       </header>
 
-      {!live.linked && <SignIn onDone={() => { void refresh(); }} />}
+      {!live.linked && <DeskNote onDevice={onDevice} />}
+      {live.error && <p className="sign-in-error">{live.error}</p>}
 
       <div className="desk-tabs" role="tablist" aria-label="Desk">
         <button type="button" role="tab" aria-selected={tab === 'DECISION'} onClick={() => setTab('DECISION')}>
@@ -249,8 +176,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
       {tab === 'DECISION' ? (
         <>
           <div className="book-grid">
-            <Book name="Gold" code="GC=F" unit="MGC $10 · GC $100 a point" signal={gold} error={goldError} live={live.books.gold} />
-            <Book name="Nasdaq" code="NQ=F" unit="MNQ $2 · NQ $20 a point" signal={nasdaq} error={nasdaqError} live={live.books.nasdaq} />
+            <Book name="Gold" code="GC=F" unit="MGC $10 · GC $100 a point" signal={gold} error={goldError} live={live.books.gold} linked={live.linked} />
+            <Book name="Nasdaq" code="NQ=F" unit="MNQ $2 · NQ $20 a point" signal={nasdaq} error={nasdaqError} live={live.books.nasdaq} linked={live.linked} />
           </div>
           <div className="desk-actions">
             <button type="button" onClick={toggleSound} aria-pressed={sound}>
@@ -264,7 +191,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
           <p className="desk-note">Each market is decided from its own finished daily bar. You place the orders. This screen does not send them.</p>
         </>
       ) : (
-        <p className="desk-note">{live.linked ? `Linked. Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.` : 'There is one Sign in button. It is above. This screen does not have a second login.'}</p>
+        <p className="desk-note">{live.linked ? `Linked. Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.` : 'The phone does not sign in. It reads the desktop desk over HTTPS.'}</p>
       )}
       <div hidden={tab !== 'NEWS'}>
         <LiveNewsAlertsPanel

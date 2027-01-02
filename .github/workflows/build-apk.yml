@@ -52,6 +52,8 @@ jobs:
         env:
           APP_BUILD_CODE: ${{ github.run_number }}
           APP_BUILD_VERSION: 1.0.${{ github.run_number }}
+          VITE_DESK_ORIGIN: ${{ secrets.DESK_ORIGIN }}
+          VITE_MOBILE_FEED_TOKEN: ${{ secrets.MOBILE_FEED_TOKEN }}
         run: npm run build
 
       - name: Install Capacitor & create Android project

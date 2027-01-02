@@ -71,6 +71,15 @@ function base64Url(buf) {
 }
 
 const handoffs = new Map();
+let desktopFeedSessionId = null;
+
+export function rememberDesktopFeed(sessionId) {
+  desktopFeedSessionId = getNinjaTraderSession(sessionId) ? sessionId : null;
+}
+
+export function currentDesktopFeedId() {
+  return getNinjaTraderSession(desktopFeedSessionId) ? desktopFeedSessionId : null;
+}
 
 export function createNinjaTraderOAuthState(environment, client) {
   const now = Date.now();
@@ -286,7 +295,7 @@ export function renderNinjaTraderCallbackHtml(success, errorMessage, handoffCode
   const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
   const returnCode = typeof handoffCode === 'string' && /^[a-f0-9]{64}$/.test(handoffCode) ? handoffCode : '';
   const statusText = success
-    ? 'NinjaTrader connected. Returning to Aurum.'
+    ? 'NinjaTrader is connected on this desk. The phone reads the quotes over HTTPS.'
     : 'NinjaTrader authentication failed. You can close this window and try again.';
 
   return `<!doctype html>

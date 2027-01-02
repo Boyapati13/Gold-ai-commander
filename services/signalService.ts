@@ -309,25 +309,31 @@ export interface LiveBooks {
   books: { gold: LiveBookQuote | null; nasdaq: LiveBookQuote | null };
 }
 
+function deskOrigin(): string {
+  const baked = String(import.meta.env.VITE_DESK_ORIGIN || '').trim().replace(/\/+$/, '');
+  if (/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(baked)) return baked;
+  return isStandaloneApp() ? readDeskOrigin() : '';
+}
+
 export async function fetchLiveBooks(): Promise<LiveBooks> {
-  if (isStandaloneApp()) {
-    const { fetchDeviceBooks, readDeviceSession } = await import('./deviceOAuth.js');
-    const session = readDeviceSession();
-    if (!session) return { linked: false, books: { gold: null, nasdaq: null } };
-    try {
-      return await fetchDeviceBooks(session);
-    } catch (error) {
-      return { linked: false, books: { gold: null, nasdaq: null }, error: error instanceof Error ? error.message : 'Live quotes unavailable.' };
-    }
+  const empty: LiveBooks = { linked: false, books: { gold: null, nasdaq: null } };
+  const origin = isStandaloneApp() ? deskOrigin() : '';
+  if (isStandaloneApp() && !origin) {
+    return { ...empty, error: 'This phone reads the desk over HTTPS. The desk address is not on this build yet.' };
   }
   try {
-    const resp = await fetch(brokerPath('/api/broker/ninjatrader/books'), brokerInit());
-    const contentType = resp.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) return { linked: false, books: { gold: null, nasdaq: null } };
-    const body = await resp.json() as LiveBooks;
-    return body?.books ? body : { linked: false, books: { gold: null, nasdaq: null } };
+    const token = String(import.meta.env.VITE_MOBILE_FEED_TOKEN || '');
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (isStandaloneApp() && token) headers.Authorization = `Bearer ${token}`;
+    const resp = await fetch(`${origin}/api/mobile/books`, {
+      headers,
+      credentials: isStandaloneApp() ? 'omit' : 'include',
+    });
+    const body = await resp.json().catch(() => null) as LiveBooks | null;
+    if (!resp.ok || !body?.books) return { ...empty, error: body?.error || 'The desk has no desktop sign-in yet.' };
+    return body;
   } catch {
-    return { linked: false, books: { gold: null, nasdaq: null } };
+    return { ...empty, error: 'The desk did not answer over HTTPS.' };
   }
 }
 

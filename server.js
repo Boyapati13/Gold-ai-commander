@@ -31,6 +31,8 @@ import {
   getRedirectUri,
   isAllowedRequestOrigin,
   refreshNinjaTraderSessionIfNeeded,
+  rememberDesktopFeed,
+  currentDesktopFeedId,
   renderNinjaTraderCallbackHtml,
   saveNinjaTraderSession,
 } from './research/ninjatrader-oauth.js';
@@ -182,6 +184,7 @@ app.get(['/auth/ninjatrader/callback', '/auth/ninjatrader/callback/'], async (re
     const sessionId=crypto.randomBytes(32).toString('hex');
     deleteNinjaTraderSession(req.cookies?.[NT_SESSION_COOKIE]);
     saveNinjaTraderSession(sessionId,payload);
+    rememberDesktopFeed(sessionId);
     const handoff = pending.mobile ? issueMobileHandoff(sessionId) : null;
     if (!handoff) {
       res.cookie(NT_SESSION_COOKIE, sessionId, {
@@ -204,7 +207,7 @@ app.get('/auth/ninjatrader/start', async (req, res) => {
   const environment = req.query.env === 'live' || req.query.env === 'demo' ? req.query.env : '';
   if (!environment) return res.status(400).type('text').send('Choose demo or live.');
   try {
-    const result = await beginNinjaTraderOAuth(environment, fetch, {client: 'apk'});
+    const result = await beginNinjaTraderOAuth(environment, fetch, {client: 'web'});
     res.cookie(NT_STATE_COOKIE, result.nonce, {...NT_STATE_COOKIE_OPTS, maxAge: 10 * 60 * 1000});
     return res.redirect(result.url);
   } catch {
@@ -227,6 +230,34 @@ app.post('/api/broker/ninjatrader/logout', (req, res) => {
   deleteNinjaTraderSession(sid);
   res.clearCookie(NT_SESSION_COOKIE, NT_SESSION_COOKIE_OPTS);
   return res.json({ ok: true });
+});
+
+app.options('/api/mobile/books', (_req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Accept');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.sendStatus(204);
+});
+app.get('/api/mobile/books', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Accept');
+  const expected = process.env.MOBILE_FEED_TOKEN || '';
+  const header = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+  const cookieId = req.cookies?.[NT_SESSION_COOKIE];
+  const bearerOk = Boolean(expected) && header === `Bearer ${expected}`;
+  const sid = bearerOk ? currentDesktopFeedId() : (cookieId && getNinjaTraderSession(cookieId) ? cookieId : null);
+  if (!sid) {
+    const error = bearerOk ? 'The desk has no desktop sign-in yet.' : 'The desk has no desktop sign-in yet.';
+    return res.status(401).json({ linked: false, books: { gold: null, nasdaq: null }, error });
+  }
+  const session = await refreshNinjaTraderSessionIfNeeded(sid);
+  if (!session?.accessToken) return res.status(401).json({ linked: false, books: { gold: null, nasdaq: null }, error: 'The desktop sign-in expired.' });
+  try {
+    return res.json(await fetchNinjaTraderLiveBooks(session.accessToken, session.environment));
+  } catch {
+    return res.status(502).json({ linked: false, books: { gold: null, nasdaq: null }, error: 'The desk could not read the live quotes.' });
+  }
 });
 
 app.get('/api/broker/ninjatrader/books', async (req, res) => {
