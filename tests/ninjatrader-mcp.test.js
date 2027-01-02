@@ -8,6 +8,7 @@ import {
   deleteNinjaTraderSession,
   getNinjaTraderSession,
   issueMobileHandoff,
+  queryLiveBooks,
   saveNinjaTraderSession,
 } from '../research/ninjatrader-oauth.js';
 import { computeTechnicalConfluence } from '../signalEngine.js';
@@ -172,4 +173,28 @@ test('broker uses documented read-only tool argument names and analyzes same com
   assert.deepEqual(historyCalls[1].args,{symbol,barType:'Daily',barSize:1,count:240});
   assert.equal(feed.historyBars,220);assert.equal(feed.candles.length,220);
   assert.ok(feed.analysis);assert.ok(feed.dailyDecision);assert.equal(feed.executionEnabled,false);assert.equal(feed.dom,null);
+});
+
+test('live books read gold and nasdaq from the same signed-in session', async () => {
+  const now = Date.UTC(2027, 0, 2, 12);
+  const expiry = new Date(now + 60 * 86400000).toISOString();
+  const quoteTime = new Date(now - 1000).toISOString();
+  const symbols = { GC: 'GCG7', MGC: 'MGCG7', NQ: 'NQH7', MNQ: 'MNQH7' };
+  const calls = [];
+  const connector = {
+    discover: async () => ['search_contracts', 'market_snapshot', 'market_history'].map((name) => ({ name })),
+    read: async (name, args) => {
+      calls.push({ name, args });
+      const result = name === 'search_contracts'
+        ? { contracts: [{ symbol: symbols[args.text], expirationTime: expiry, exchange: args.text === 'GC' || args.text === 'MGC' ? 'COMEX' : 'CME' }] }
+        : { quotes: Object.values(symbols).map((symbol) => ({ symbol, quote: { last: symbol.startsWith('N') ? 21000 : 4400, bid: 1, ask: 2, timestamp: quoteTime, delayed: false } })) };
+      return { result: { structuredContent: result } };
+    },
+  };
+  const feed = await queryLiveBooks(connector, 'live', now);
+  assert.equal(feed.executionEnabled, false);
+  assert.equal(feed.books.gold.symbol, 'GCG7');
+  assert.equal(feed.books.nasdaq.symbol, 'NQH7');
+  assert.equal(feed.books.nasdaq.delayed, false);
+  assert.deepEqual(calls.find((call) => call.name === 'market_snapshot').args.symbols.sort(), ['GCG7', 'MGCG7', 'MNQH7', 'NQH7']);
 });

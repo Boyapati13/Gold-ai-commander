@@ -83,7 +83,8 @@ button:disabled { cursor: not-allowed; }
 .book-verdict.is-buy { color: var(--buy); }
 .book-verdict.is-sell { color: var(--sell); }
 .book-close { margin: 4px 0 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: clamp(32px, 5vw, 46px); line-height: 1; font-weight: 560; }
-.book-meta, .book-rule, .book-flat, .book-foot, .desk-note { margin: 0; font-size: 13px; line-height: 1.45; }
+.book-meta, .book-rule, .book-flat, .book-foot, .desk-note, .book-live { margin: 0; font-size: 13px; line-height: 1.45; }
+.book-live { font-family: 'IBM Plex Mono', ui-monospace, monospace; color: #d7e6da; }
 .book-levels { display: grid; gap: 8px; margin: 6px 0 0; }
 .book-levels div { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid var(--edge); }
 .book-levels dt { color: var(--muted); }

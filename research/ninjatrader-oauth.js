@@ -478,3 +478,50 @@ export async function queryGoldMarketData(connector,environment,interval,now=Dat
 export async function fetchNinjaTraderGoldFeed(accessToken,environment='demo',interval='15m') {
   return withBrokerClient(accessToken,environment,connector=>queryGoldMarketData(connector,environment,interval));
 }
+
+const LIVE_BOOKS = [
+  { id: 'gold', root: 'GC', micro: 'MGC' },
+  { id: 'nasdaq', root: 'NQ', micro: 'MNQ' },
+];
+
+function pickContract(payload, root, now) {
+  try { return selectGoldContract(payload, root, now, process.env[`NINJATRADER_${root}_SYMBOL`]); }
+  catch { return null; }
+}
+
+export async function queryLiveBooks(connector, environment, now = Date.now()) {
+  const cfg = getNinjaTraderConfig(environment);
+  const allowedTools = (await connector.discover()).map((tool) => tool.name);
+  if (!REQUIRED_TOOLS.every((name) => allowedTools.includes(name))) throw new Error('Required market-data permissions unavailable');
+  const read = async (name, args) => parseMcpToolPayload(await connector.read(name, args));
+  const chosen = [];
+  for (const book of LIVE_BOOKS) {
+    const [full, micro] = await Promise.all([
+      read('search_contracts', { text: book.root }).catch(() => null),
+      read('search_contracts', { text: book.micro }).catch(() => null),
+    ]);
+    const symbol = pickContract(full, book.root, now);
+    const microSymbol = pickContract(micro, book.micro, now);
+    chosen.push({ ...book, symbol, microSymbol });
+  }
+  const symbols = chosen.flatMap((book) => [book.symbol, book.microSymbol].filter(Boolean));
+  const quotes = symbols.length ? await read('market_snapshot', { symbols }) : null;
+  const books = { gold: null, nasdaq: null };
+  for (const book of chosen) {
+    const quote = book.symbol ? normalizeMcpSnapshot(quotes, book.symbol) : null;
+    const microQuote = book.microSymbol ? normalizeMcpSnapshot(quotes, book.microSymbol) : null;
+    books[book.id] = quote ? {
+      symbol: quote.symbol, micro: microQuote?.symbol ?? book.microSymbol ?? null,
+      last: quote.last, bid: quote.bid, ask: quote.ask,
+      observedAt: quote.observedAt, delayed: quote.delayed, microLast: microQuote?.last ?? null,
+    } : null;
+  }
+  return {
+    provider: 'NinjaTrader MCP', environment: cfg.environment, linked: Boolean(books.gold || books.nasdaq),
+    executionEnabled: false, updatedAt: new Date().toISOString(), books,
+  };
+}
+
+export async function fetchNinjaTraderLiveBooks(accessToken, environment = 'demo') {
+  return withBrokerClient(accessToken, environment, (connector) => queryLiveBooks(connector, environment));
+}

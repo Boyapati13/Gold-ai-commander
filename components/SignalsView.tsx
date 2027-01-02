@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
-import { fetchParallelDesk } from '../services/signalService';
+import { fetchLiveBooks, fetchParallelDesk, type LiveBookQuote, type LiveBooks } from '../services/signalService';
 import {
   AlertSoundSettings,
   loadAlertSoundSettings,
@@ -30,13 +30,14 @@ function money(value: number | undefined) {
 }
 
 function Book({
-  name, code, unit, signal, error,
+  name, code, unit, signal, error, live,
 }: {
   name: string;
   code: string;
   unit: string;
   signal: LiveSignal | null;
   error: string | null;
+  live: LiveBookQuote | null;
 }) {
   const verdict = signal?.verdict ?? (error ? 'UNAVAILABLE' : 'LOADING');
   const sell = verdict.includes('SELL');
@@ -53,6 +54,9 @@ function Book({
       <p className="book-close">{signal ? money(signal.candleClose ?? signal.price) : '—'}</p>
       <p className="book-meta">
         {signal ? `Finished daily close. The quote ${money(signal.price)} is not the order.` : error || 'Waiting for the daily bar.'}
+      </p>
+      <p className="book-live">
+        {live?.last ? `${live.symbol} live ${money(live.last)} · bid ${money(live.bid ?? undefined)} · ask ${money(live.ask ?? undefined)}` : 'Live contract not linked'}
       </p>
       <p className="book-rule">{signal?.matchedStrategy || 'Close through the prior 20-day high or low, with the 20/50 trend.'}</p>
       {signal && (buy || sell) ? (
@@ -77,6 +81,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
   const [nasdaqError, setNasdaqError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [sound, setSound] = useState<boolean>(() => settings.alertsEnabled && loadAlertSoundSettings().enabled);
+  const [live, setLive] = useState<LiveBooks>({ linked: false, books: { gold: null, nasdaq: null } });
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -94,6 +99,20 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
     return () => window.clearInterval(id);
   }, [refresh]);
 
+  useEffect(() => {
+    if (!visible) return undefined;
+    let stop = false;
+    let timer = 0;
+    const tick = async () => {
+      const next = await fetchLiveBooks();
+      if (stop) return;
+      setLive(next);
+      timer = window.setTimeout(tick, next.linked ? 5_000 : 20_000);
+    };
+    void tick();
+    return () => { stop = true; window.clearTimeout(timer); };
+  }, [visible]);
+
   const toggleSound = () => {
     unlockAudioContext();
     const next = !sound;
@@ -107,7 +126,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
     <div className="desk">
       <header className="desk-top">
         <div>
-          <p className="desk-kicker">GC and NQ · one rule · two orders</p>
+          <p className="desk-kicker">{live.linked ? `Linked · ${live.environment === 'live' ? 'Live account' : 'Demo account'}` : 'Not linked · sign in on Contract'}</p>
           <h1>Parallel desk</h1>
         </div>
         <button type="button" className="desk-refresh" onClick={() => void refresh()} disabled={loading}>
@@ -128,8 +147,8 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
       {tab === 'DECISION' ? (
         <>
           <div className="book-grid">
-            <Book name="Gold" code="GC=F" unit="MGC $10 · GC $100 a point" signal={gold} error={goldError} />
-            <Book name="Nasdaq" code="NQ=F" unit="MNQ $2 · NQ $20 a point" signal={nasdaq} error={nasdaqError} />
+            <Book name="Gold" code="GC=F" unit="MGC $10 · GC $100 a point" signal={gold} error={goldError} live={live.books.gold} />
+            <Book name="Nasdaq" code="NQ=F" unit="MNQ $2 · NQ $20 a point" signal={nasdaq} error={nasdaqError} live={live.books.nasdaq} />
           </div>
           <div className="desk-actions">
             <button type="button" onClick={toggleSound} aria-pressed={sound}>

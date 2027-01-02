@@ -271,6 +271,37 @@ export async function fetchNinjaTraderGoldFeed(interval = '15m'): Promise<NinjaT
   }
 }
 
+export interface LiveBookQuote {
+  symbol: string;
+  micro: string | null;
+  last: number | null;
+  bid: number | null;
+  ask: number | null;
+  observedAt: string | null;
+  delayed: boolean | null;
+  microLast: number | null;
+}
+
+export interface LiveBooks {
+  linked: boolean;
+  environment?: 'demo' | 'live';
+  updatedAt?: string;
+  error?: string;
+  books: { gold: LiveBookQuote | null; nasdaq: LiveBookQuote | null };
+}
+
+export async function fetchLiveBooks(): Promise<LiveBooks> {
+  try {
+    const resp = await fetch(brokerPath('/api/broker/ninjatrader/books'), brokerInit());
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return { linked: false, books: { gold: null, nasdaq: null } };
+    const body = await resp.json() as LiveBooks;
+    return body?.books ? body : { linked: false, books: { gold: null, nasdaq: null } };
+  } catch {
+    return { linked: false, books: { gold: null, nasdaq: null } };
+  }
+}
+
 
 export async function fetchNewsStrategyStudy(): Promise<import('../types').NewsStrategyReport> {
   const api=await tryApiJson<import('../types').NewsStrategyReport>('/api/futures/news-strategy');

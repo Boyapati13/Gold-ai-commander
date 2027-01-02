@@ -23,6 +23,7 @@ import {
   verifyNinjaTraderConnection,
   deleteNinjaTraderSession,
   fetchNinjaTraderGoldFeed,
+  fetchNinjaTraderLiveBooks,
   consumeMobileHandoff,
   issueMobileHandoff,
   getNinjaTraderConfig,
@@ -226,6 +227,17 @@ app.post('/api/broker/ninjatrader/logout', (req, res) => {
   deleteNinjaTraderSession(sid);
   res.clearCookie(NT_SESSION_COOKIE, NT_SESSION_COOKIE_OPTS);
   return res.json({ ok: true });
+});
+
+app.get('/api/broker/ninjatrader/books', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const session = await refreshNinjaTraderSessionIfNeeded(brokerSessionId(req));
+  if (!session?.accessToken) return res.status(401).json({ linked: false, books: { gold: null, nasdaq: null } });
+  try {
+    return res.json(await fetchNinjaTraderLiveBooks(session.accessToken, session.environment));
+  } catch {
+    return res.status(502).json({ linked: false, error: 'Live contract quotes are unavailable. Reconnect and allow Market Data.' });
+  }
 });
 
 app.get('/api/broker/ninjatrader/gold', async (req, res) => {
