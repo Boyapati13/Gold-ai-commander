@@ -393,10 +393,37 @@ function selectStrategy(_smc, _bb, _adx, _emaAligned, _rsi, verdict) {
 }
 
 const YAHOO_BASES = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
+const LISTED_FUTURES = {
+  'GC=F': {
+    symbolLabel: 'COMEX Gold Futures (rolling GC=F)',
+    dataSource: 'Yahoo Finance COMEX GC=F (delayed public research)',
+    sourceType: 'COMEX_PUBLIC',
+    exchangeFallback: 'COMEX (CMX)',
+    freshLabel: 'COMEX public delayed — research only',
+    staleLabel: 'COMEX public quote stale or session closed',
+    note: 'Rolling GC=F market research only; not an executable fixed-expiry GC/MGC bid/ask. Confirmed trade alerts are blocked.',
+    unavailable: 'COMEX GC=F feed unavailable',
+    point: 100,
+    micro: 10,
+  },
+  'NQ=F': {
+    symbolLabel: 'CME Nasdaq-100 Futures (rolling NQ=F)',
+    dataSource: 'Yahoo Finance CME NQ=F (delayed public research)',
+    sourceType: 'CME_PUBLIC',
+    exchangeFallback: 'CME',
+    freshLabel: 'CME public delayed — research only',
+    staleLabel: 'CME public quote stale or session closed',
+    note: 'Rolling NQ=F research only; not an executable fixed-expiry NQ/MNQ bid/ask. A separate order from gold.',
+    unavailable: 'CME NQ=F feed unavailable',
+    point: 20,
+    micro: 2,
+  },
+};
 
 // Share exactly the same completed-bar validation as historical backtests.
 export async function fetchYahooFuturesCandles(symbol = 'GC=F', interval = '15m') {
-  if (symbol !== 'GC=F' || !SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported COMEX instrument or timeframe');
+  const book = LISTED_FUTURES[symbol];
+  if (!book || !SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported COMEX instrument or timeframe');
   const key = `yfut:${symbol}:${interval}`;
   const hit = getCached(key, CACHE_TTL_MS);
   if (hit) return hit;
@@ -405,19 +432,19 @@ export async function fetchYahooFuturesCandles(symbol = 'GC=F', interval = '15m'
   let lastError;
   for (const base of YAHOO_BASES) {
     try {
-      const payload = await fetchJson(`${base}/v8/finance/chart/GC%3DF?interval=${yahooIv}&range=${range}`, 10000);
-      const {candles, quoteObservedAt, quality} = parseGoldFuturesHistory(payload, interval);
+      const payload = await fetchJson(`${base}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${yahooIv}&range=${range}`, 10000);
+      const {candles, quoteObservedAt, quality} = parseGoldFuturesHistory(payload, interval, Date.now(), symbol);
       const meta = payload.chart.result[0].meta;
       const price = meta.regularMarketPrice;
       if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 ||
           !quoteObservedAt || Date.parse(quoteObservedAt) > Date.now() + 60000) {
-        throw new Error('GC=F quote missing a valid price or provider timestamp');
+        throw new Error(`${symbol} quote missing a valid price or provider timestamp`);
       }
       const observed = Date.parse(quoteObservedAt);
       const recent = candles.filter(c => c.closeTime >= observed - 86400000);
       const previous = recent[0]?.open;
       return setCached(key, {candles, quality, ticker: {
-        symbol:'GC=F', exchangeName:meta.exchangeName || 'CMX', marketState:meta.marketState || '',
+        symbol, exchangeName:meta.exchangeName || book.exchangeFallback, marketState:meta.marketState || '',
         price, observedAt:quoteObservedAt,
         changePct24h: previous ? (price-previous)/previous*100 : 0,
         high24h: Math.max(price,...recent.map(c=>c.high)),
@@ -426,7 +453,7 @@ export async function fetchYahooFuturesCandles(symbol = 'GC=F', interval = '15m'
       }});
     } catch (error) { lastError=error; }
   }
-  throw new Error(`COMEX GC=F feed unavailable: ${lastError?.message || 'feed error'}. No proxy substituted.`);
+  throw new Error(`${book.unavailable}: ${lastError?.message || 'feed error'}. No proxy substituted.`);
 }
 
 function lastTwoAtr(candles, period) {
@@ -920,9 +947,84 @@ function buildMacroAssessment(extra, quotePrice, now = new Date()) {
   };
 }
 
+function packListedSignal(symbol, interval, futuresData, analysis, session) {
+  const book = LISTED_FUTURES[symbol];
+  const { ticker } = futuresData;
+  const round = (v) => Number(v.toFixed(2));
+  const stopDist = analysis.levels.stopDistance;
+  return {
+    asset: symbol,
+    instrument: symbol,
+    symbolLabel: book.symbolLabel,
+    dataSource: book.dataSource,
+    sourceType: book.sourceType,
+    exchange: ticker.exchangeName || book.exchangeFallback,
+    interval: INTERVAL_MAP[interval].label,
+    intervalKey: interval,
+    updatedAt: new Date().toISOString(),
+    candleCloseAt: new Date(analysis.lastBar.closeTime + 1).toISOString(),
+    candleClose: round(analysis.lastBar.close),
+    candleOpen: round(analysis.lastBar.open),
+    quotePrice: round(ticker.price),
+    macro: session.macro,
+    marketStatus: session.marketStatus,
+    quoteObservedAt: ticker.observedAt,
+    price: round(ticker.price),
+    spotProxyPrice: null,
+    basisUsd: null,
+    basisPct: null,
+    changePct24h: Number((ticker.changePct24h || 0).toFixed(2)),
+    high24h: round(ticker.high24h),
+    low24h: round(ticker.low24h),
+    volume24h: Math.round(ticker.volume24h || 0),
+    barsAnalyzed: futuresData.candles.length,
+    isMarketOpen: session.marketStatus.isSpotOpen,
+    isWeekendClosed: session.isWeekendClosed,
+    sessionBreak: session.sessionBreak,
+    verdict: analysis.verdict,
+    direction: analysis.direction,
+    score: analysis.score,
+    confidence: analysis.confidence,
+    regime: analysis.regime,
+    matchedStrategy: analysis.matchedStrategy,
+    levels: analysis.levels,
+    indicators: analysis.indicators,
+    factors: analysis.factors,
+    contractRisk: {
+      mgcStopRiskUsd: round(stopDist * book.micro),
+      gcStopRiskUsd: round(stopDist * book.point),
+      mgcTp2Usd: round(stopDist * 2 * book.micro),
+      gcTp2Usd: round(stopDist * 2 * book.point),
+    },
+  };
+}
+
 export async function analyzeAssetSignal(asset = 'GC=F', interval = '15m') {
-  if (asset !== 'GC=F') throw new Error('Primary signals require COMEX GC=F; no spot/token substitution.');
+  if (asset !== 'GC=F' && asset !== 'NQ=F') throw new Error('Primary signals require COMEX GC=F; no spot/token substitution.');
+  if (asset === 'NQ=F') return analyzeNasdaqFuturesSignal(interval);
   return analyzeGoldFuturesSignal(interval);
+}
+
+export async function analyzeNasdaqFuturesSignal(interval = '1d') {
+  if (!SUPPORTED_INTERVALS.includes(interval)) throw new Error('Unsupported interval');
+  const futuresData = await fetchYahooFuturesCandles('NQ=F', interval);
+  if (futuresData.candles.length < 200) throw new Error(`Insufficient completed NQ=F candles (${futuresData.candles.length}) for ${INTERVAL_MAP[interval].label}; EMA200 requires 200.`);
+  const analysis = computeTechnicalConfluence(futuresData.candles, INTERVAL_MAP[interval].label, null);
+  const book = LISTED_FUTURES['NQ=F'];
+  const quoteDelaySeconds = Math.max(0, Math.floor((Date.now() - Date.parse(futuresData.ticker.observedAt)) / 1000));
+  const sessionFresh = quoteDelaySeconds <= 1800 && !['CLOSED', 'POST', 'PRE'].includes(futuresData.ticker.marketState);
+  return packListedSignal('NQ=F', interval, futuresData, analysis, {
+    macro: null,
+    isWeekendClosed: false,
+    sessionBreak: false,
+    marketStatus: {
+      isSpotOpen: sessionFresh, isWeekendClosed: false, isMacroStale: false,
+      label: sessionFresh ? book.freshLabel : book.staleLabel,
+      note: book.note,
+      lastMacroTimestamp: null, proxyGapUsd: null, proxyGapPct: null,
+      executionEligible: false, brokerVerified: false, quoteDelaySeconds,
+    },
+  });
 }
 
 export async function analyzeGoldFuturesSignal(interval = '15m') {
@@ -936,63 +1038,21 @@ export async function analyzeGoldFuturesSignal(interval = '15m') {
   if (candles.length < 200) throw new Error(`Insufficient completed GC=F candles (${candles.length}) for ${cfg.label}; EMA200 requires 200.`);
   const macroCtx = buildMacroAssessment(extra, ticker.price, new Date());
   const analysis = computeTechnicalConfluence(candles, cfg.label, macroCtx.flowFactor);
-  const round = (v) => Number(v.toFixed(2));
   const quoteDelaySeconds = Math.max(0, Math.floor((Date.now() - Date.parse(ticker.observedAt))/1000));
   const sessionFresh = !macroCtx.isWeekendClosed && !macroCtx.sessionBreak && quoteDelaySeconds <= 1800 && !['CLOSED','POST','PRE'].includes(ticker.marketState);
-  const marketStatus = {
-    isSpotOpen:sessionFresh, isWeekendClosed:macroCtx.isWeekendClosed, isMacroStale:macroCtx.isMacroStale,
-    label: sessionFresh ? 'COMEX public delayed — research only' : 'COMEX public quote stale or session closed',
-    note:'Rolling GC=F market research only; not an executable fixed-expiry GC/MGC bid/ask. Confirmed trade alerts are blocked.',
-    lastMacroTimestamp:macroCtx.lastMacroTimestamp, proxyGapUsd:null, proxyGapPct:null,
-    executionEligible:false, brokerVerified:false, quoteDelaySeconds,
-  };
-
-  const stopDist = analysis.levels.stopDistance;
-  return {
-    asset: 'GC=F',
-    instrument: 'GC=F',
-    symbolLabel: 'COMEX Gold Futures (rolling GC=F)',
-    dataSource: 'Yahoo Finance COMEX GC=F (delayed public research)',
-    sourceType: 'COMEX_PUBLIC',
-    exchange: ticker.exchangeName || 'COMEX (CMX)',
-    interval: cfg.label,
-    intervalKey: interval,
-    updatedAt: new Date().toISOString(),
-    candleCloseAt: new Date(analysis.lastBar.closeTime + 1).toISOString(),
-    candleClose: round(analysis.lastBar.close),
-    candleOpen: round(analysis.lastBar.open),
-    quotePrice: round(ticker.price),
+  const book = LISTED_FUTURES['GC=F'];
+  return packListedSignal('GC=F', interval, futuresData, analysis, {
     macro: macroCtx.hydratedMacro,
-    marketStatus,
-    quoteObservedAt: ticker.observedAt,
-    price: round(ticker.price),
-    spotProxyPrice: null,
-    basisUsd: null,
-    basisPct: null,
-    changePct24h: Number((ticker.changePct24h || 0).toFixed(2)),
-    high24h: round(ticker.high24h),
-    low24h: round(ticker.low24h),
-    volume24h: Math.round(ticker.volume24h || 0),
-    barsAnalyzed: candles.length,
-    isMarketOpen: sessionFresh,
     isWeekendClosed: macroCtx.isWeekendClosed,
     sessionBreak: macroCtx.sessionBreak,
-    verdict: analysis.verdict,
-    direction: analysis.direction,
-    score: analysis.score,
-    confidence: analysis.confidence,
-    regime: analysis.regime,
-    matchedStrategy: analysis.matchedStrategy,
-    levels: analysis.levels,
-    indicators: analysis.indicators,
-    factors: analysis.factors,
-    contractRisk: {
-      mgcStopRiskUsd: round(stopDist * 10),
-      gcStopRiskUsd: round(stopDist * 100),
-      mgcTp2Usd: round(stopDist * 2.5 * 10),
-      gcTp2Usd: round(stopDist * 2.5 * 100),
+    marketStatus: {
+      isSpotOpen: sessionFresh, isWeekendClosed: macroCtx.isWeekendClosed, isMacroStale: macroCtx.isMacroStale,
+      label: sessionFresh ? book.freshLabel : book.staleLabel,
+      note: book.note,
+      lastMacroTimestamp: macroCtx.lastMacroTimestamp, proxyGapUsd: null, proxyGapPct: null,
+      executionEligible: false, brokerVerified: false, quoteDelaySeconds,
     },
-  };
+  });
 }
 
 let futuresScanInFlight = null;

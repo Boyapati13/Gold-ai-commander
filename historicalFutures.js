@@ -13,14 +13,14 @@ const CACHE_MS = 5 * MINUTE;
 const cache = new Map();
 const positive = value => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
-export function parseGoldFuturesHistory(payload, interval, now = Date.now()) {
+export function parseGoldFuturesHistory(payload, interval, now = Date.now(), symbol = 'GC=F') {
   const spec = RESOLUTIONS[interval];
   if (!spec || !Number.isFinite(now)) throw new TypeError('Invalid futures timeframe or cutoff');
   const result = payload?.chart?.result?.[0];
-  if (!result || result.meta?.symbol !== 'GC=F') throw new Error('Public feed did not return GC=F');
+  if (!result || result.meta?.symbol !== symbol) throw new Error(`Public feed did not return ${symbol}`);
   const times = result.timestamp;
   const quote = result.indicators?.quote?.[0];
-  if (!Array.isArray(times) || !quote) throw new Error('GC=F history missing candle data');
+  if (!Array.isArray(times) || !quote) throw new Error(`${symbol} history missing candle data`);
   const marketTime=result.meta?.regularMarketTime;
   const providerAsOf=typeof marketTime === 'number' && Number.isFinite(marketTime) && marketTime > 0 ? marketTime*1000 : null;
   const lastTimestamp=times.filter(t=>Number.isSafeInteger(t)&&t>0).reduce((max,t)=>Math.max(max,t*1000),0);

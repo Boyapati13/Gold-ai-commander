@@ -15,6 +15,11 @@ function fixture(url, now, overrides={}) {
   return {chart:{result:[{meta:{symbol,regularMarketPrice:3585,regularMarketTime:Math.floor(quoteTime/1000),exchangeName:'CMX',chartPreviousClose:3550,...overrides},timestamp:bars.map(b=>b.t),indicators:{quote:[{open:bars.map(b=>b.p-.5),high:bars.map(b=>b.p+1),low:bars.map(b=>b.p-1),close:bars.map(b=>b.p),volume:bars.map(()=>100)}]}}]}};
 }
 
+test('Nasdaq is a separate listed future and spot symbols stay rejected', async () => {
+  await assert.rejects(() => analyzeAssetSignal('ES=F', '1d'), /no spot\/token substitution/);
+  await assert.rejects(() => analyzeAssetSignal('XAUUSD', '1d'), /no spot\/token substitution/);
+});
+
 test('COMEX rejects proxy, missing provider quote and wrong market without substituting', async()=>{
   const savedFetch=globalThis.fetch, urls=[];
   try {

@@ -1,4 +1,4 @@
-export type AssetSymbol = 'XAUUSD' | 'GC=F';
+export type AssetSymbol = 'XAUUSD' | 'GC=F' | 'NQ=F';
 
 export type NavSection = 'SIGNALS' | 'OVERVIEW' | 'BACKTEST' | 'TV_RESEARCH' | 'RISK';
 
@@ -85,7 +85,7 @@ export interface SignalLevels {
 }
 
 export interface LiveSignal {
-  sourceType?: 'COMEX_PUBLIC' | 'NINJATRADER_MCP';
+  sourceType?: 'COMEX_PUBLIC' | 'CME_PUBLIC' | 'NINJATRADER_MCP';
   asset: AssetSymbol;
   symbolLabel: string;
   dataSource: string;
@@ -137,6 +137,12 @@ export interface LiveSignal {
   } | null;
   marketStatus?: MarketStatus;
   factors: SignalFactor[];
+  contractRisk?: {
+    mgcStopRiskUsd: number;
+    gcStopRiskUsd: number;
+    mgcTp2Usd: number;
+    gcTp2Usd: number;
+  };
 }
 
 export interface MarketStatus {

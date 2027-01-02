@@ -116,6 +116,12 @@ export async function fetchLiveSignal(asset: AssetSymbol, interval: string): Pro
   return analyzeAssetSignal('GC=F', interval);
 }
 
+export async function fetchNasdaqDaily(): Promise<LiveSignal> {
+  const api = await tryApiJson<LiveSignal>('/api/signals/live?asset=NQ%3DF&interval=1d');
+  if (api?.asset === 'NQ=F' && api.marketStatus?.executionEligible === false) return api;
+  return analyzeAssetSignal('NQ=F', '1d');
+}
+
 export async function fetchSignalScanner(): Promise<ScannerResponse> {
   const api = await tryApiJson<ScannerResponse>('/api/signals/scanner');
   if (api?.assets?.length === 1 && api.assets[0].asset === 'GC=F' && api.assets[0].timeframes?.length === 5 && api.assets[0].timeframes.every(c => c.signal?.asset === 'GC=F' && c.signal.sourceType === 'COMEX_PUBLIC' && c.signal.marketStatus?.executionEligible === false)) return api;
