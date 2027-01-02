@@ -290,8 +290,6 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
     <div className="space-y-6">
       {/* Optional broker connection; market data stays visible when available. */}
       <section className="rounded-xl border border-white/[0.08] bg-[#11161d] p-5 space-y-4">
-        <details className="space-y-4">
-          <summary className="cursor-pointer text-sm font-medium text-slate-300">Broker connection · {ntStatus?.connected ? 'Connected' : 'Not connected'}</summary>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -370,17 +368,15 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
 
         {ntError && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-4 py-3 text-xs text-amber-200">
-            {ntError ? 'Broker connection could not be completed. Please retry.' : ''}
+            {ntError}
           </div>
         )}
 
         {!ntStatus?.connected && (
           <div className="border-t border-white/[0.08] pt-3 text-xs text-slate-400 leading-relaxed">
-            {ntStatus?.oauthConfigured ? <>Connect your account with read-only Market Data and View Contracts access. Trade execution is disabled. Prices refresh every 30 seconds, not tick by tick.</> : <>Broker connection is currently unavailable. Public delayed research remains available.</>}
+            {ntStatus?.oauthConfigured ? <>Live is selected. Sign in on NinjaTrader’s own page and allow Market Data and View Contracts. This app never sees the password and cannot send an order.</> : <>This screen cannot start the NinjaTrader login. Open the hosted desk in a desktop browser. The APK cannot hold the login.</>}
           </div>
         )}
-
-        </details>
 
         {ntStatus?.connected && ntFeed && !ntFeed.error && (
           <div className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0b0e12] p-4">
