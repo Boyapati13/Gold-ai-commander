@@ -68,7 +68,7 @@ export const BACKTEST_STRATEGIES = [
   {
     id: 'confluence',
     name: '6-Factor Confluence Engine (App Brain)',
-    description: 'Scores EMA Stack, RSI, MACD, ADX, VWAP/BB, and SMC Sweeps/BOS/FVG. Enters on strong confluence and exits on reversal.',
+    description: 'Research-aligned cleaner score: prioritizes EMA trend stack, confirmation-only RSI/MACD/ADX, SMC only when aligned with trend.',
   },
   {
     id: 'ema_pullback',
@@ -394,63 +394,68 @@ function precomputeIndicators(candles) {
 
 function computeConfluenceScoreAt(candles, ind, i) {
   const c = candles[i];
-  const p = candles[i - 1];
   const price = c.close;
+  const ema20 = ind.ema20[i];
+  const ema50 = ind.ema50[i];
+  const ema200 = ind.ema200[i];
+  const rsi = ind.rsi[i];
+  const prevRsi = ind.rsi[i - 1] ?? rsi;
+  const macdNow = ind.macdLine[i];
+  const sigNow = ind.macdSignal[i];
+  const histNow = ind.macdHist[i];
+  const histPrev = ind.macdHist[i - 1] ?? histNow;
+  const adxVal = ind.adx[i];
+  const plusDI = ind.plusDI[i];
+  const minusDI = ind.minusDI[i];
+  const vwap = ind.vwap[i];
 
-  let emaScore = 0;
-  if (price > ind.ema20[i] && ind.ema20[i] > ind.ema50[i] && ind.ema50[i] > ind.ema200[i]) emaScore = 24;
-  else if (price < ind.ema20[i] && ind.ema20[i] < ind.ema50[i] && ind.ema50[i] < ind.ema200[i]) emaScore = -24;
-  else if (price > ind.ema50[i] && ind.ema20[i] > ind.ema50[i]) emaScore = 12;
-  else if (price < ind.ema50[i] && ind.ema20[i] < ind.ema50[i]) emaScore = -12;
-  else emaScore = ind.ema20[i] > ind.ema20[i - 5] ? 4 : -4;
+  let score = 0;
+  let emaBias = 0;
 
-  let rsiScore = 0;
-  const r = ind.rsi[i];
-  if (r <= 30) rsiScore = 14;
-  else if (r >= 70) rsiScore = -14;
-  else if (r > 52 && r > ind.rsi[i - 1]) rsiScore = 10;
-  else if (r < 48 && r < ind.rsi[i - 1]) rsiScore = -10;
+  // Primary EMA trend
+  if (price > ema20 && ema20 > ema50 && ema50 > ema200) {
+    score += 32;
+    emaBias = 1;
+  } else if (price < ema20 && ema20 < ema50 && ema50 < ema200) {
+    score -= 32;
+    emaBias = -1;
+  } else if (price > ema50 && ema20 > ema50) {
+    score += 16;
+    emaBias = 1;
+  } else if (price < ema50 && ema20 < ema50) {
+    score -= 16;
+    emaBias = -1;
+  }
 
-  let macdScore = 0;
-  const bullCross = ind.macdLine[i] > ind.macdSignal[i] && ind.macdLine[i - 1] <= ind.macdSignal[i - 1];
-  const bearCross = ind.macdLine[i] < ind.macdSignal[i] && ind.macdLine[i - 1] >= ind.macdSignal[i - 1];
-  if (bullCross) macdScore = 16;
-  else if (bearCross) macdScore = -16;
-  else if (ind.macdHist[i] > 0 && ind.macdHist[i] >= ind.macdHist[i - 1]) macdScore = 10;
-  else if (ind.macdHist[i] < 0 && ind.macdHist[i] <= ind.macdHist[i - 1]) macdScore = -10;
-  else if (ind.macdHist[i] > 0) macdScore = 4;
-  else macdScore = -4;
+  // RSI momentum only
+  if (emaBias > 0 && rsi > 50 && rsi > prevRsi) score += 8;
+  else if (emaBias < 0 && rsi < 50 && rsi < prevRsi) score -= 8;
 
-  const adxScore = ind.adx[i] >= 22 ? (ind.plusDI[i] > ind.minusDI[i] ? 12 : -12) : 0;
+  // MACD confirmation
+  const bullCross = macdNow > sigNow && histPrev <= 0;
+  const bearCross = macdNow < sigNow && histPrev >= 0;
+  if ((bullCross || (histNow > 0 && histNow > histPrev)) && emaBias >= 0) score += 10;
+  else if ((bearCross || (histNow < 0 && histNow < histPrev)) && emaBias <= 0) score -= 10;
 
-  let volScore = 0;
-  if (ind.adx[i] <= 18 && price <= ind.bbLower[i]) volScore = 10;
-  else if (ind.adx[i] <= 18 && price >= ind.bbUpper[i]) volScore = -10;
-  else volScore = price > ind.vwap[i] ? 6 : -6;
+  // ADX confirmation
+  if (adxVal >= 22) {
+    if (plusDI > minusDI && emaBias > 0) score += 10;
+    else if (minusDI > plusDI && emaBias < 0) score -= 10;
+  }
 
+  // VWAP
+  if (price > vwap && emaBias >= 0) score += 6;
+  else if (price < vwap && emaBias <= 0) score -= 6;
+
+  // Simplified SMC alignment (using available swing data)
   const swingHigh = ind.highestPrev(i - 2, 28);
   const swingLow = ind.lowestPrev(i - 2, 28);
-  let smcScore = 0;
-  if (c.low < swingLow && c.close > swingLow) smcScore += 10;
-  else if (c.high > swingHigh && c.close < swingHigh) smcScore -= 10;
+  if (emaBias > 0 && c.low < swingLow && c.close > swingLow) score += 8;
+  else if (emaBias < 0 && c.high > swingHigh && c.close < swingHigh) score -= 8;
 
-  if (c.close > swingHigh && p.close <= swingHigh) smcScore += 6;
-  else if (c.close < swingLow && p.close >= swingLow) smcScore -= 6;
-
-  for (let j = i; j >= Math.max(2, i - 8); j--) {
-    if (candles[j].low > candles[j - 2].high) {
-      smcScore += 4;
-      break;
-    }
-    if (candles[j].high < candles[j - 2].low) {
-      smcScore -= 4;
-      break;
-    }
-  }
-  smcScore = Math.max(-12, Math.min(12, smcScore));
-
-  return emaScore + rsiScore + macdScore + adxScore + volScore + smcScore;
+  return Math.max(-100, Math.min(100, Math.round(score)));
 }
+
 
 // --- Core Simulator over [sliceStart, sliceEnd) ---
 
@@ -461,7 +466,7 @@ function simulateSlice(candles, ind, strategyId, sliceStart, sliceEnd, options =
     rrTarget = 2.5,
     atrStopMult = 1.5,
     initialEquity = 10000,
-    confluenceThreshold = 34,
+    confluenceThreshold = 28,
     allowShorts = true,
   } = options;
 

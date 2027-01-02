@@ -77,20 +77,20 @@ export function evaluateSignalFormula(signal, scanner, now = Date.now()) {
     let g2Score = 0;
     let g2Status = 'BLOCK';
     let g2Detail = `|Score| = ${absScore} (< 22 neutral zone — wait for conviction).`;
-    if (absScore >= 50) {
+    if (absScore >= 40) {
         g2Score = 25;
         g2Status = 'PASS';
-        g2Detail = `Strong conviction (|${signal.score}| ≥ 50).`;
-    } else if (absScore >= 35) {
+        g2Detail = `Strong conviction (|${signal.score}| ≥ 40).`;
+    } else if (absScore >= 28) {
         g2Score = 20;
         g2Status = 'PASS';
-        g2Detail = `Solid directional edge (|${signal.score}| ≥ 35).`;
-    } else if (absScore >= 22) {
+        g2Detail = `Solid directional edge (|${signal.score}| ≥ 28).`;
+    } else if (absScore >= 18) {
         g2Score = 14;
         g2Status = 'WARN';
-        g2Detail = `Moderate edge (|${signal.score}| between 22–34).`;
+        g2Detail = `Moderate edge (|${signal.score}| between 18–27).`;
     } else {
-        blockers.push(`Confluence score too weak (${signal.score > 0 ? '+' : ''}${signal.score}, need ≥ ±22)`);
+        blockers.push(`Confluence score too weak (${signal.score > 0 ? '+' : ''}${signal.score}, need ≥ ±18)`);
     }
     gates.push({
         id: 'confluence',

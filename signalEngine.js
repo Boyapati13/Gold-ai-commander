@@ -379,10 +379,11 @@ async function fetchGoldMacro() {
 // --- Core Signal Analysis & Level Generation ---
 
 function classifyVerdict(score) {
-  if (score >= 50) return 'STRONG BUY';
-  if (score >= 22) return 'BUY';
-  if (score <= -50) return 'STRONG SELL';
-  if (score <= -22) return 'SELL';
+  // Thresholds scaled for cleaner research-aligned score (max ~70)
+  if (score >= 40) return 'STRONG BUY';
+  if (score >= 18) return 'BUY';
+  if (score <= -40) return 'STRONG SELL';
+  if (score <= -18) return 'SELL';
   return 'NEUTRAL';
 }
 
@@ -447,6 +448,89 @@ export async function fetchYahooFuturesCandles(symbol = 'GC=F', interval = '15m'
 }
 
 // Reusable deterministic quantitative & SMC candle evaluator shared across Spot Proxy, COMEX Futures, and NinjaTrader MCP history.
+// Cleaner research-aligned confluence (prioritizes HTF EMA trend; confirmation-only oscillators; SMC only when aligned)
+function computeCleanConfluence(price, ema20, ema50, ema200, rsi, prevRsi, macdNow, sigNow, histNow, histPrev, adx, vwap, smc) {
+  let score = 0;
+  const notes = [];
+
+  // 1. Primary: EMA Trend Stack (max 32) — strongest edge on gold
+  let emaBias = 0;
+  if (price > ema20 && ema20 > ema50 && ema50 > ema200) {
+    score += 32;
+    emaBias = 1;
+    notes.push('Full bullish EMA stack');
+  } else if (price < ema20 && ema20 < ema50 && ema50 < ema200) {
+    score -= 32;
+    emaBias = -1;
+    notes.push('Full bearish EMA stack');
+  } else if (price > ema50 && ema20 > ema50) {
+    score += 16;
+    emaBias = 1;
+    notes.push('Above EMA50 with rising EMA20');
+  } else if (price < ema50 && ema20 < ema50) {
+    score -= 16;
+    emaBias = -1;
+    notes.push('Below EMA50 with falling EMA20');
+  }
+
+  // 2. RSI as momentum confirmation only (max 8) — no pure OB/OS
+  if (emaBias > 0 && rsi > 50 && rsi > prevRsi) {
+    score += 8;
+    notes.push('RSI rising above 50 with trend');
+  } else if (emaBias < 0 && rsi < 50 && rsi < prevRsi) {
+    score -= 8;
+    notes.push('RSI falling below 50 with trend');
+  } else if (smc.rsiDivergence === 'BULLISH' && emaBias >= 0) {
+    score += 6;
+    notes.push('Bullish divergence (aligned/neutral)');
+  } else if (smc.rsiDivergence === 'BEARISH' && emaBias <= 0) {
+    score -= 6;
+    notes.push('Bearish divergence (aligned/neutral)');
+  }
+
+  // 3. MACD confirmation (max 10)
+  const bullCross = macdNow > sigNow && histPrev <= 0;
+  const bearCross = macdNow < sigNow && histPrev >= 0;
+  if ((bullCross || (histNow > 0 && histNow > histPrev)) && emaBias >= 0) {
+    score += 10;
+    notes.push('MACD bullish confirmation');
+  } else if ((bearCross || (histNow < 0 && histNow < histPrev)) && emaBias <= 0) {
+    score -= 10;
+    notes.push('MACD bearish confirmation');
+  }
+
+  // 4. ADX regime strength (max 10) — only when direction matches
+  if (adx.adx >= 22) {
+    if (adx.plusDI > adx.minusDI && emaBias > 0) {
+      score += 10;
+      notes.push('ADX confirms uptrend');
+    } else if (adx.minusDI > adx.plusDI && emaBias < 0) {
+      score -= 10;
+      notes.push('ADX confirms downtrend');
+    }
+  }
+
+  // 5. VWAP position (max 6) — secondary
+  if (price > vwap && emaBias >= 0) {
+    score += 6;
+    notes.push('Above VWAP');
+  } else if (price < vwap && emaBias <= 0) {
+    score -= 6;
+    notes.push('Below VWAP');
+  }
+
+  // 6. SMC only when aligned with EMA bias (max 8)
+  if (emaBias > 0 && (smc.sweep === 'BULLISH_SSL_SWEEP' || smc.bos === 'BULLISH_BOS')) {
+    score += 8;
+    notes.push('SMC structure aligned long');
+  } else if (emaBias < 0 && (smc.sweep === 'BEARISH_BSL_SWEEP' || smc.bos === 'BEARISH_BOS')) {
+    score -= 8;
+    notes.push('SMC structure aligned short');
+  }
+
+  return { score: Math.max(-100, Math.min(100, Math.round(score))), notes };
+}
+
 export function computeTechnicalConfluence(candles, cfgLabel, flowFactor = null) {
   const closes = candles.map((c) => c.close);
   const lastBar = candles[candles.length - 1];
@@ -657,8 +741,12 @@ export function computeTechnicalConfluence(candles, cfgLabel, flowFactor = null)
 
   if (flowFactor) factors.push(flowFactor);
 
-  const rawScore = factors.reduce((sum, f) => sum + f.score, 0);
-  const score = Math.max(-100, Math.min(100, Math.round(rawScore)));
+  // Use cleaner research-aligned score (overrides additive factors for decision)
+  const clean = computeCleanConfluence(
+    price, ema20, ema50, ema200, rsi, prevRsi,
+    macdNow, sigNow, histNow, histPrev, adx, vwap.vwap, smc
+  );
+  const score = clean.score;
   const verdict = classifyVerdict(score);
   const confidence = Math.min(95, Math.max(20, Math.round(Math.abs(score) * 0.9 + 20)));
   const direction = verdict.includes('SELL') ? 'SHORT' : 'LONG';
