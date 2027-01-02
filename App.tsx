@@ -1,9 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, Calculator, Menu, RefreshCw } from 'lucide-react';
+import React, { useCallback, useRef, useState } from 'react';
+import { Bell, Menu, RefreshCw } from 'lucide-react';
 import Sidebar from './components/Sidebar';
-import { BrandMark, MobileNavigation, NAV_ITEMS } from './components/WorkspaceNavigation';
+import { BrandMark } from './components/WorkspaceNavigation';
 import SignalsView from './components/SignalsView';
-import RiskJournalView from './components/RiskJournalView';
 import PWAInstallButton from './components/PWAInstallButton';
 import OfflineIndicator from './components/OfflineIndicator';
 import AppUpdateBanner from './components/AppUpdateBanner';
@@ -11,16 +10,8 @@ import { useAppUpdater } from './hooks/useAppUpdater';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useNotificationCenter } from './hooks/useNotificationCenter';
 import NotificationCenter from './components/NotificationCenter';
-import {
-  AssetSymbol,
-  CalculatorPrefill,
-  NavSection,
-} from './types';
 
 const App: React.FC = () => {
-  const [activeSection, setActiveSection] = useState<NavSection>('SIGNALS');
-  const [activeAsset] = useState<AssetSymbol>('XAUUSD');
-  const [calculatorPrefill, setCalculatorPrefill] = useState<CalculatorPrefill | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const updater = useAppUpdater();
   const cloud = useCloudSync();
@@ -30,23 +21,17 @@ const App: React.FC = () => {
 
   const mainRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const selectSection = (section: NavSection) => {
-    setActiveSection(section);
-    setMobileMenuOpen(false);
-  };
-  useEffect(() => { mainRef.current?.scrollTo({ top: 0 }); }, [activeSection]);
   const closeMenu = useCallback(() => {
     setMobileMenuOpen(false);
     menuButtonRef.current?.focus();
   }, []);
-  const page = NAV_ITEMS.find(item => item.id === activeSection)!;
   const hasUpdate = updater.swNeedRefresh || updater.webVersionChanged || updater.apkUpdateAvailable;
 
   return (
     <div className="app-shell flex w-full overflow-hidden bg-canvas text-slate-100">
       <Sidebar
-        activeSection={activeSection}
-        onSelectSection={selectSection}
+        activeSection="SIGNALS"
+        onSelectSection={closeMenu}
         openTradeCount={openTradeCount}
         alertCount={notifications.unread}
         mobileOpen={mobileMenuOpen}
@@ -62,7 +47,7 @@ const App: React.FC = () => {
               <div className="lg:hidden"><BrandMark /></div>
               <div className="min-w-0">
                 <div className="truncate text-[11px] font-medium text-slate-400 lg:hidden">Parallel desk</div>
-                <div className="truncate font-display text-base font-bold tracking-tight sm:text-lg">{page.label}</div>
+                <div className="truncate font-display text-base font-bold tracking-tight sm:text-lg">Parallel desk</div>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -82,11 +67,6 @@ const App: React.FC = () => {
                 {notifications.unread>0&&<span className="bell-count">{notifications.unread>99?'99+':notifications.unread}</span>}
               </button>
               <div className="hidden lg:block"><PWAInstallButton variant="header" /></div>
-              {activeSection === 'SIGNALS' && (
-                <button onClick={() => selectSection('RISK')} className="hidden h-10 items-center gap-2 rounded-lg bg-gold-500 px-4 text-xs font-bold text-canvas hover:bg-gold-400 lg:flex">
-                  <Calculator className="h-4 w-4" /> Journal
-                </button>
-              )}
               <button ref={menuButtonRef} onClick={() => setMobileMenuOpen(true)} aria-label="Open account and settings menu" aria-expanded={mobileMenuOpen}
                 className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-slate-300 lg:hidden">
                 <Menu className="h-5 w-5" />
@@ -97,9 +77,8 @@ const App: React.FC = () => {
 
         <main ref={mainRef} className="app-content min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas">
           <AppUpdateBanner updater={updater} />
-          <div className={activeSection === 'SIGNALS' ? '' : 'hidden'}>
-            <SignalsView
-              visible={activeSection === 'SIGNALS'}
+          <SignalsView
+              visible
               notifications={notifications}
               alertLog={cloud.alertLog}
               onRecordAlert={cloud.recordAlert}
@@ -108,23 +87,7 @@ const App: React.FC = () => {
               onUpdateSettings={cloud.updateSettings}
               onAddTrade={cloud.addTrade}
             />
-          </div>
-
-          {activeSection === 'RISK' && (
-            <RiskJournalView
-              activeAsset={activeAsset}
-              trades={cloud.trades}
-              settings={cloud.settings}
-              onUpdateSettings={cloud.updateSettings}
-              onAddTrade={cloud.addTrade}
-              onUpdateTrade={cloud.updateTrade}
-              onDeleteTrade={cloud.deleteTrade}
-              prefill={calculatorPrefill}
-              onConsumePrefill={() => setCalculatorPrefill(null)}
-            />
-          )}
         </main>
-        <MobileNavigation activeSection={activeSection} onSelect={selectSection} />
       </div>
       <OfflineIndicator />
       <NotificationCenter center={notifications} soundEnabled={cloud.settings.alertsEnabled} newsEnabled={cloud.settings.newsAlertsEnabled}

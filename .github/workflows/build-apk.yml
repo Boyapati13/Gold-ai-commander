@@ -68,7 +68,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Aurum Gold Desk (v1.0.${{ github.run_number }})
+          name: Parallel Desk (v1.0.${{ github.run_number }})
           body: Direct standalone Android APK & OTA update manifest (v1.0.${{ github.run_number }}).
           make_latest: 'true'
           files: |

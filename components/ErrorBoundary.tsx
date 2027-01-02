@@ -50,7 +50,7 @@ class ErrorBoundary extends React.Component<
               className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-4 py-2 text-xs font-semibold text-[#0b0e12] hover:bg-gold-400"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Reload Aurum Gold Desk
+              Reload Parallel Desk
             </button>
           </div>
         </div>

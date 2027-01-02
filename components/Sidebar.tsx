@@ -27,7 +27,6 @@ interface SidebarProps {
 const Sidebar: React.FC<SidebarProps> = ({
   activeSection,
   onSelectSection,
-  openTradeCount,
   alertCount,
   mobileOpen,
   onCloseMobile,
@@ -69,7 +68,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             className="flex items-center gap-2.5 text-left rounded"
           >
             <BrandMark />
-            <span><span className="block font-display text-sm font-bold tracking-tight text-slate-100">Aurum</span><span className="block text-[11px] text-slate-400">Daily gold desk</span></span>
+            <span><span className="block font-display text-sm font-bold tracking-tight text-slate-100">Parallel</span><span className="block text-[11px] text-slate-400">Gold and Nasdaq</span></span>
           </button>
           <button
             ref={closeRef}
@@ -85,12 +84,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
-            const meta =
-              item.id === 'SIGNALS' && alertCount > 0
-                ? `${alertCount}`
-                : item.id === 'RISK' && openTradeCount > 0
-                  ? `${openTradeCount}`
-                  : undefined;
+            const meta = item.id === 'SIGNALS' && alertCount > 0 ? `${alertCount}` : undefined;
 
             return (
               <button

@@ -47,16 +47,15 @@ export default defineConfig({
       ],
       manifest: {
         id: '/',
-        name: 'Aurum Gold Desk',
-        short_name: 'AurumGold',
-        description:
-          'COMEX Gold Futures research desk with delayed futures analysis, 7-gate formula, live RSS news alerts, backtester, TradingView charts, and risk journal.',
+        name: 'Parallel Desk',
+        short_name: 'Parallel',
+        description: 'Daily gold and Nasdaq futures desk. One breakout rule, two separate orders.',
         start_url: '/',
         scope: '/',
         display: 'standalone',
         orientation: 'any',
-        theme_color: '#0b0e12',
-        background_color: '#0b0e12',
+        theme_color: '#101310',
+        background_color: '#101310',
         categories: ['finance', 'business', 'utilities'],
         icons: [
           {

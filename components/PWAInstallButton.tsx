@@ -67,7 +67,7 @@ const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'sidebar'
                 </div>
                 <div>
                   <h2 id="install-guide-title" className="font-display text-base font-bold text-slate-100">
-                    Install Aurum Gold Desk
+                    Install Parallel Desk
                   </h2>
                   <p className="text-xs text-slate-400">
                     Full-screen mobile app &amp; Android APK path

@@ -1,10 +1,9 @@
 import React from 'react';
-import { Activity, Calculator, Gem } from 'lucide-react';
+import { Activity, Gem } from 'lucide-react';
 import type { NavSection } from '../types';
 
 export const NAV_ITEMS = [
   { id: 'SIGNALS', label: 'Desk', short: 'Desk', icon: Activity },
-  { id: 'RISK', label: 'Journal', short: 'Journal', icon: Calculator },
 ] as const satisfies readonly { id: NavSection; label: string; short: string; icon: React.ComponentType<{ className?: string }> }[];
 
 export const BrandMark = () => (

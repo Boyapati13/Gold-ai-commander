@@ -1,6 +1,6 @@
 {
   "appId": "com.aurumgold.desk",
-  "appName": "Aurum Gold Desk",
+  "appName": "Parallel Desk",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

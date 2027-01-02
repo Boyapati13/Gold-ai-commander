@@ -187,7 +187,7 @@ function validateDiscovery(cfg, state) {
 function makeOAuthProvider(record,cfg) {
   return {
     redirectUrl:record.redirectUrl,
-    clientMetadata:{client_name:'Aurum Gold Desk',redirect_uris:[record.redirectUrl],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none',scope:'mcp:connect'},
+    clientMetadata:{client_name:'Parallel Desk',redirect_uris:[record.redirectUrl],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none',scope:'mcp:connect'},
     state:()=>record.state,
     clientInformation:()=>record.clientInfo,
     saveClientInformation:value=>{record.clientInfo=value;},
