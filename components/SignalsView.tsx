@@ -6,14 +6,12 @@ import {
   Bell,
   Radio,
   AlertCircle,
-  AlertTriangle,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   RefreshCw,
   ShieldAlert,
-  SlidersHorizontal,
   Trash2,
   Volume2,
   VolumeX,
@@ -33,11 +31,9 @@ import {
   saveAlertSoundSettings,
   unlockAudioContext,
 } from '../utils/alertAudio';
-import AlertSoundSettingsPanel from './AlertSoundSettingsPanel';
 import { collectConfirmedAlerts } from '../utils/confirmedAlerts.js';
 import { collectResearchWatch } from '../utils/screenNotifications.js';
 import type { NotificationCenterState } from '../hooks/useNotificationCenter';
-import { NotificationPreview } from './NotificationCenter';
 import FuturesDecisionPanel from './FuturesDecisionPanel';
 import PreTradeDeskPanel from './PreTradeDeskPanel';
 import { toSafeFirestoreId } from '../services/firebase';
@@ -62,13 +58,6 @@ interface SignalsViewProps {
   onUpdateSettings: (patch: Partial<PersonalAccountSettings>) => void;
   onAddTrade: (trade: JournalTrade) => void;
 }
-
-const POLL_OPTIONS: Array<{ label: string; ms: number }> = [
-  { label: '30s', ms: 30000 },
-  { label: '60s', ms: 60000 },
-  { label: '120s', ms: 120000 },
-  { label: 'Manual', ms: 0 },
-];
 
 function verdictTone(verdict: SignalVerdict): {
   text: string;
@@ -129,15 +118,13 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 }) => {
   const activeAsset: AssetSymbol = 'GC=F';
   const [selectedInterval, setSelectedInterval] = useState<string>('1d');
-  const [pollMs, setPollMs] = useState<number>(60000);
+  const pollMs = 60000;
   const [audioSettings, setAudioSettings] = useState<AlertSoundSettings>(() => ({
     ...loadAlertSoundSettings(),
     enabled: settings.alertsEnabled,
     newsAlertsEnabled: settings.newsAlertsEnabled,
     minDispatchScore: settings.minDispatchScore,
   }));
-  const [showSoundSettings, setShowSoundSettings] = useState<boolean>(false);
-  const [lastTriggeredNotice, setLastTriggeredNotice] = useState<string | null>(null);
 
   const [scanner, setScanner] = useState<ScannerResponse | null>(null);
   const [clock, setClock] = useState(Date.now());
@@ -152,7 +139,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({
   // The full scanner snapshot is shared by the UI and dispatch evaluator.
   const formulaState = useRef<Record<string, string>>({});
   const watchState = useRef('NONE');
-  const {publish, report, test: testNotice} = notifications;
+  const {publish, report} = notifications;
   const seenAlerts = useRef(new Set(alertLog.map((a) => toSafeFirestoreId(a.id))));
   const busy = useRef(false);
   const audioSettingsRef = useRef<AlertSoundSettings>(audioSettings);
@@ -227,13 +214,11 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             dispatchScore: alert.result.dispatchScore,
           });
           publish([{id:alert.id,kind:'confirmed',title:'Confirmed futures setup',message:`${alert.direction} · ${sig.interval} · ${alert.result.dispatchScore}/100. Verify broker price and risk rules before trading.`,source:'Verified futures data',createdAt:new Date().toISOString(),eventAt:sig.candleCloseAt||new Date().toISOString(),read:false}]);
-          setLastTriggeredNotice(`Confirmed ${alert.direction} futures setup · ${sig.interval} · ${alert.result.dispatchScore}/100. Verify broker price before trading.`);
           if (audioCfg.enabled && !played) {
             playCustomAlertSound(alert.direction, audioCfg);
             played = true;
           }
         }
-        if (played || batch.alerts.length) window.setTimeout(() => setLastTriggeredNotice(null), 8000);
       } catch (err: any) {
         setError('Market research data unavailable. Try refreshing.');
         report('market',{state:'unavailable'});
@@ -274,21 +259,12 @@ const SignalsView: React.FC<SignalsViewProps> = ({
     setSelectedInterval(intervalKey);
   };
 
-  const handleTestAlert = async () => {
-    await unlockAudioContext();
-    const ok = await playCustomAlertSound('BUY', audioSettings);
-    setLastTriggeredNotice(ok ? 'Sound test played. No trade alert generated.' : 'Sound could not play on this device. On-screen notifications still work.');
-    window.setTimeout(() => setLastTriggeredNotice(null), 5000);
-  };
-
   const activeTone = liveSignal ? verdictTone(liveSignal.verdict) : verdictTone('NEUTRAL');
   const observed=liveSignal?.quoteObservedAt?Date.parse(liveSignal.quoteObservedAt):NaN;
   const quoteAge=Number.isFinite(observed)?Math.max(0,Math.floor((clock-observed)/60000)):null;
   const quoteStale=!!liveSignal&&(!liveSignal.marketStatus?.isSpotOpen||quoteAge===null||quoteAge>30);
   const rangeValid=!!liveSignal&&Number.isFinite(liveSignal.high24h)&&Number.isFinite(liveSignal.low24h)&&liveSignal.high24h>liveSignal.low24h&&liveSignal.price>=liveSignal.low24h&&liveSignal.price<=liveSignal.high24h;
   const rangePct=rangeValid?100*(liveSignal!.price-liveSignal!.low24h)/(liveSignal!.high24h-liveSignal!.low24h):null;
-  const visibleBias=liveSignal?.verdict?.includes('BUY')?'Bullish':liveSignal?.verdict?.includes('SELL')?'Bearish':'Neutral';
-
 
   return (
     <div className="mx-auto w-full max-w-[1440px] min-w-0 space-y-4 p-3 sm:space-y-5 sm:p-6 lg:p-8">
@@ -354,56 +330,15 @@ const SignalsView: React.FC<SignalsViewProps> = ({
             </div>
           </div>
         </section>
-        <div className="desk-side-stack">
-          <NotificationPreview center={notifications}/>
-          <section className="readiness-card rounded-2xl p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3"><h2 className="font-display text-sm font-bold">Trade readiness</h2><span className="feed-pill">{liveSignal?.interval??selectedInterval}</span></div>
-            <div className="mt-3 flex items-center gap-3"><span className="notice-icon notice-amber"><ShieldAlert className="h-5 w-5"/></span><div><h3 className="font-display text-lg font-bold text-slate-100">{liveSignal?.verdict === 'NEUTRAL' || !liveSignal ? 'Flat' : liveSignal.verdict}</h3><p className="mt-0.5 text-xs text-slate-400">Daily bar only. Intraday movement is not a trade.</p></div></div>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="macro-tile"><div className="text-[11px] text-slate-400">Direction</div><div className={`mt-1 font-semibold ${activeTone.text}`}>{liveSignal?visibleBias:'—'}</div></div>
-              <div className="macro-tile"><div className="text-[11px] text-slate-400">Daily score</div><div className="mt-1 font-mono font-bold">{liveSignal?liveSignal.score:'—'}</div></div>
-            </div>
-            <button onClick={()=>setActiveTab('FUTURES')} className="mt-3 flex w-full items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-3 text-xs font-semibold text-slate-200 hover:bg-white/[0.06]"><span className="flex items-center gap-2"><Radio className="h-4 w-4"/> Use the live contract</span><ArrowUpRight className="h-4 w-4"/></button>
-          </section>
-        </div>
       </div>
 
       <div className={activeTab === 'DISPATCH' ? 'space-y-4' : 'hidden'}>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-surface p-2.5">
-        <label className="flex min-h-10 items-center gap-2 rounded-lg border border-white/10 px-2.5 text-xs text-slate-300">
-          <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-          <span className="sr-only">Scan interval</span>
-          <select aria-label="Scan interval" value={pollMs} onChange={(e) => setPollMs(Number(e.target.value))} className="bg-transparent font-medium text-slate-200">
-            {POLL_OPTIONS.map(opt => <option key={opt.ms} value={opt.ms}>{opt.ms ? `Auto ${opt.label}` : 'Manual'}</option>)}
-          </select>
-        </label>
-        <button onClick={() => { unlockAudioContext(); handleUpdateAudioSettings({ ...audioSettings, enabled: !audioSettings.enabled }); }}
-          aria-pressed={audioSettings.enabled} className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold ${audioSettings.enabled ? 'border-gold-500/30 bg-gold-500/10 text-gold-300' : 'border-white/10 text-slate-300'}`}>
-          {audioSettings.enabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />} Sound {audioSettings.enabled ? 'on' : 'off'}
-        </button>
-        <button onClick={() => setShowSoundSettings(p => !p)} aria-expanded={showSoundSettings}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-white/10 px-3 text-xs font-semibold text-slate-300 hover:bg-white/[0.05]"><SlidersHorizontal className="h-4 w-4" /> Sound</button>
-        <button onClick={handleTestAlert} title="Test only, no trade alert generated" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-gold-300 hover:bg-white/[0.05]"><Volume2 className="h-4 w-4" /> Test sound</button>
-        <button type="button" onClick={testNotice} className="secondary-btn"><Bell className="h-4 w-4"/> Test notification</button>
-        <span className="ml-auto hidden text-[11px] text-slate-400 lg:inline">{scanner?.updatedAt ? `Last scan ${new Date(scanner.updatedAt).toLocaleTimeString('en-GB', {timeZone:'Europe/Malta'})} Malta` : 'Not yet synced'}</span>
-      </div>
-
-
-      {showSoundSettings && (
-        <AlertSoundSettingsPanel
-          settings={audioSettings}
-          onChange={handleUpdateAudioSettings}
-          onClose={() => setShowSoundSettings(false)}
-        />
-      )}
-
-      {lastTriggeredNotice && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-5 py-3 text-sm font-medium text-emerald-200">
-          <Volume2 className="h-4 w-4 shrink-0 text-emerald-400" />
-          <span>{lastTriggeredNotice}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={() => { unlockAudioContext(); handleUpdateAudioSettings({ ...audioSettings, enabled: !audioSettings.enabled }); }}
+            aria-pressed={audioSettings.enabled} className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold ${audioSettings.enabled ? 'border-gold-500/30 bg-gold-500/10 text-gold-300' : 'border-white/10 text-slate-300'}`}>
+            {audioSettings.enabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />} Sound {audioSettings.enabled ? 'on' : 'off'}
+          </button>
         </div>
-      )}
-
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/25 bg-red-500/[0.07] px-5 py-3.5 text-sm text-red-200">
           <div className="flex items-center gap-2.5">
@@ -418,31 +353,6 @@ const SignalsView: React.FC<SignalsViewProps> = ({
           </button>
         </div>
       )}
-
-      {liveSignal?.marketStatus &&
-        (liveSignal.marketStatus.executionEligible !== true || !liveSignal.marketStatus.isSpotOpen || liveSignal.marketStatus.isMacroStale) && (
-          <div className="flex flex-col gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.08] px-5 py-3.5 text-sm text-amber-100">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-medium text-amber-300">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span>{liveSignal.marketStatus.label}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-amber-200/90 tabular-nums">
-                {liveSignal.marketStatus.lastMacroTimestamp && (
-                  <span>
-                    Last macro tick:{' '}
-                    {liveSignal.marketStatus.lastMacroTimestamp.slice(0, 16).replace('T', ' ')} UTC
-                  </span>
-                )}
-                <span>Provider quote: {liveSignal.quoteObservedAt ? new Date(liveSignal.quoteObservedAt).toLocaleString('en-GB', {timeZone:'Europe/Malta'}) + ' Malta' : 'unavailable'} · age {liveSignal.marketStatus.quoteDelaySeconds ?? '—'}s at retrieval</span>
-              </div>
-            </div>
-            <p className="text-xs leading-relaxed text-amber-100/80">
-              {liveSignal.marketStatus.note} Stale DXY / US 10Y feeds are excluded from the confluence
-              score (Factor 7 set to 0).
-            </p>
-          </div>
-        )}
 
       </div>
 
@@ -499,35 +409,6 @@ const SignalsView: React.FC<SignalsViewProps> = ({
 
             <div className="text-sm text-slate-300">{liveSignal.matchedStrategy}</div>
 
-            {/* Matched Playbook & Key Live Context */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-4">
-                <div className="text-xs text-slate-500">Matched Strategy Playbook</div>
-                <div className="mt-1 text-sm font-semibold text-slate-100">
-                  {liveSignal.matchedStrategy}
-                </div>
-                <div className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-                  24h H ${fmtPrice(liveSignal.high24h)} · L ${fmtPrice(liveSignal.low24h)}
-                </div>
-              </div>
-
-              {liveSignal.macro && (
-                <div className="rounded-lg border border-white/[0.06] bg-[#0b0e12] p-4">
-                  <div className="text-xs text-slate-500">Gold macro overlay</div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-gold-400 tabular-nums">
-                    DXY {liveSignal.macro.dxy?.price?.toFixed(2) ?? '—'} (
-                    {liveSignal.macro.dxy ? `${liveSignal.macro.dxy.changePct >= 0 ? '+' : ''}${liveSignal.macro.dxy.changePct.toFixed(2)}%` : '—'}
-                    )
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-                    US10Y {liveSignal.macro.us10y?.price?.toFixed(2) ?? '—'}% · COMEX GC{' '}
-                    {liveSignal.macro.comex?.price ? `$${liveSignal.macro.comex.price.toFixed(1)}` : '—'}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Action buttons */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 onClick={() => setActiveTab('FUTURES')}
