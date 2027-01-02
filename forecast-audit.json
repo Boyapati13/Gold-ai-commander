@@ -5,7 +5,7 @@
   "model": "google/timesfm-2.5-200m-pytorch",
   "policyVersion": "volatility-band-v1",
   "executionEligible": false,
-  "updatedAt": "2027-01-02T00:19:41.308000+00:00",
+  "updatedAt": "2027-01-02T07:17:43.454000+00:00",
   "retentionPerTimeframe": 300,
   "timeframes": {
     "15m": {
