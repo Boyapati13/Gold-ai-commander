@@ -75,15 +75,14 @@ export async function redeemNinjaTraderHandoff(code: string): Promise<void> {
   localStorage.setItem(NT_SESSION_KEY, data.token);
 }
 
-export function watchNinjaTraderReturn(onCode: (code: string) => void): () => void {
+export function watchNinjaTraderReturn(onUrl: (url: string) => void): () => void {
   const cap = (window as unknown as { Capacitor?: { registerPlugin?: (name: string) => { addListener?: (event: string, cb: (e: { url?: string }) => void) => Promise<{ remove?: () => void }>; getLaunchUrl?: () => Promise<{ url?: string } | null> } } }).Capacitor;
   const App = cap?.registerPlugin?.('App');
   if (!App?.addListener) return () => undefined;
   let remove = () => undefined;
   const take = (url?: string) => {
     if (!url || !url.startsWith('com.aurumgold.desk://ninjatrader')) return;
-    const code = new URL(url).hash.match(/^#code=([a-f0-9]{64})$/)?.[1];
-    if (code) onCode(code);
+    onUrl(url);
   };
   void App.addListener('appUrlOpen', (event) => take(event?.url)).then((handle) => {
     remove = () => handle?.remove?.();
@@ -213,6 +212,21 @@ export async function fetchCalendar(force = false): Promise<EconomicCalendarResp
 }
 
 export async function fetchNinjaTraderStatus(env?: 'demo' | 'live'): Promise<NinjaTraderStatus | null> {
+  if (isStandaloneApp()) {
+    const { readDeviceSession } = await import('./deviceOAuth.js');
+    const session = readDeviceSession();
+    const environment = session?.environment || env || 'live';
+    return {
+      provider: 'NinjaTrader MCP',
+      environment,
+      endpoint: environment === 'live' ? 'https://mcp-live.tradovateapi.com/mcp' : 'https://mcp-demo.tradovateapi.com/mcp',
+      connected: Boolean(session),
+      oauthImplemented: true,
+      oauthConfigured: true,
+      executionEnabled: false,
+      status: session ? 'connected' : 'signed-out',
+    };
+  }
   const q = env ? `?env=${env}` : '';
   try {
     const resp = await fetch(brokerPath(`/api/broker/ninjatrader/status${q}`), brokerInit());
@@ -251,6 +265,11 @@ export function openDeviceBrowser(url: string): void {
 }
 
 export async function disconnectNinjaTrader(): Promise<boolean> {
+  if (isStandaloneApp()) {
+    const { clearDeviceSession } = await import('./deviceOAuth.js');
+    clearDeviceSession();
+    return true;
+  }
   localStorage.removeItem(NT_SESSION_KEY);
   try {
     const resp = await fetch(brokerPath('/api/broker/ninjatrader/logout'), brokerInit({ method: 'POST' }));
@@ -291,6 +310,16 @@ export interface LiveBooks {
 }
 
 export async function fetchLiveBooks(): Promise<LiveBooks> {
+  if (isStandaloneApp()) {
+    const { fetchDeviceBooks, readDeviceSession } = await import('./deviceOAuth.js');
+    const session = readDeviceSession();
+    if (!session) return { linked: false, books: { gold: null, nasdaq: null } };
+    try {
+      return await fetchDeviceBooks(session);
+    } catch (error) {
+      return { linked: false, books: { gold: null, nasdaq: null }, error: error instanceof Error ? error.message : 'Live quotes unavailable.' };
+    }
+  }
   try {
     const resp = await fetch(brokerPath('/api/broker/ninjatrader/books'), brokerInit());
     const contentType = resp.headers.get('content-type') || '';

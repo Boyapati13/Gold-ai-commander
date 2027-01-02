@@ -11,11 +11,9 @@ import {
   fetchNinjaTraderGoldFeed,
   fetchNinjaTraderStatus,
   openDeviceBrowser,
-  readDeskOrigin,
-  redeemNinjaTraderHandoff,
-  saveDeskOrigin,
   watchNinjaTraderReturn,
 } from '../services/signalService';
+import { beginDeviceSignIn, finishDeviceSignIn } from '../services/deviceOAuth.js';
 import {
   NinjaTraderGoldFeed,
   NinjaTraderStatus,
@@ -76,7 +74,6 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   const [ntFeed, setNtFeed] = useState<NinjaTraderGoldFeed | null>(null);
   const [connecting, setConnecting] = useState<boolean>(false);
   const [ntError, setNtError] = useState<string | null>(null);
-  const [deskOrigin, setDeskOrigin] = useState(readDeskOrigin);
   const onDevice = typeof window !== 'undefined' && Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
 
   const popupRef = useRef<Window | null>(null);
@@ -146,10 +143,12 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
   }, [loadBrokerAndFeed, ntEnv, selectedInterval]);
 
   useEffect(() => {
-    return watchNinjaTraderReturn((code) => {
-      void redeemNinjaTraderHandoff(code).then(() => loadBrokerAndFeed(ntEnv, selectedInterval)).catch((error: Error) => {
-        setNtError(error.message || 'Sign-in did not finish.');
-      }).finally(() => setConnecting(false));
+    return watchNinjaTraderReturn((url) => {
+      const returned = new URL(url);
+      void finishDeviceSignIn(returned.searchParams.get('code') || '', returned.searchParams.get('state') || '')
+        .then(() => loadBrokerAndFeed(ntEnv, selectedInterval))
+        .catch((error: Error) => setNtError(error.message || 'Sign-in did not finish.'))
+        .finally(() => setConnecting(false));
     });
   }, [loadBrokerAndFeed, ntEnv, selectedInterval]);
 
@@ -158,12 +157,10 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
     setConnecting(true);
     if (onDevice) {
       try {
-        const origin = saveDeskOrigin(deskOrigin);
-        setDeskOrigin(origin);
-        openDeviceBrowser(`${origin}/auth/ninjatrader/start?env=${ntEnv}`);
+        openDeviceBrowser(await beginDeviceSignIn(ntEnv));
       } catch (error) {
         setConnecting(false);
-        setNtError(error instanceof Error ? error.message : 'Enter the desk server address.');
+        setNtError(error instanceof Error ? error.message : 'Sign-in could not start.');
       }
       return;
     }
@@ -238,25 +235,6 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {onDevice && (
-              <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-white/10 bg-[#0b0e12] px-2.5 py-1.5 text-xs text-slate-300">
-                <span className="shrink-0 text-slate-500">Desk</span>
-                <input
-                  value={deskOrigin}
-                  onChange={(event) => setDeskOrigin(event.target.value)}
-                  onBlur={() => {
-                    if (!deskOrigin.trim()) return;
-                    try { setDeskOrigin(saveDeskOrigin(deskOrigin)); setNtError(null); }
-                    catch (error) { setNtError(error instanceof Error ? error.message : 'Desk address must start with https://'); }
-                  }}
-                  placeholder="https://your-desk.example"
-                  className="w-full bg-transparent font-mono text-slate-100 outline-none"
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                />
-              </label>
-            )}
             <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0b0e12] p-1">
               {(['demo', 'live'] as const).map((envOpt) => (
                 <button

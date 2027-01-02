@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
-import { fetchLiveBooks, fetchParallelDesk, fetchNinjaTraderAuthUrl, openDeviceBrowser, readDeskOrigin, saveDeskOrigin, watchNinjaTraderReturn, redeemNinjaTraderHandoff, type LiveBookQuote, type LiveBooks } from '../services/signalService';
+import { fetchLiveBooks, fetchParallelDesk, fetchNinjaTraderAuthUrl, openDeviceBrowser, watchNinjaTraderReturn, type LiveBookQuote, type LiveBooks } from '../services/signalService';
+import { beginDeviceSignIn, finishDeviceSignIn } from '../services/deviceOAuth.js';
 import {
   AlertSoundSettings,
   loadAlertSoundSettings,
@@ -76,12 +77,14 @@ function Book({
 function SignIn({ onDone }: { onDone: () => void }) {
   const onDevice = typeof window !== 'undefined' && Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
   const [env, setEnv] = useState<'live' | 'demo'>('live');
-  const [origin, setOrigin] = useState(readDeskOrigin);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => watchNinjaTraderReturn((code) => {
-    void redeemNinjaTraderHandoff(code).then(onDone).catch((err: Error) => setError(err.message || 'Sign-in did not finish.')).finally(() => setBusy(false));
+  useEffect(() => watchNinjaTraderReturn((url) => {
+    const returned = new URL(url);
+    const code = returned.searchParams.get('code') || '';
+    const state = returned.searchParams.get('state') || '';
+    void finishDeviceSignIn(code, state).then(() => onDone()).catch((err: Error) => setError(err.message || 'Sign-in did not finish.')).finally(() => setBusy(false));
   }), [onDone]);
 
   const signIn = async () => {
@@ -89,12 +92,10 @@ function SignIn({ onDone }: { onDone: () => void }) {
     setBusy(true);
     if (onDevice) {
       try {
-        const saved = saveDeskOrigin(origin);
-        setOrigin(saved);
-        openDeviceBrowser(`${saved}/auth/ninjatrader/start?env=${env}`);
+        openDeviceBrowser(await beginDeviceSignIn(env));
       } catch (err) {
         setBusy(false);
-        setError(err instanceof Error ? err.message : 'Enter the desk address, starting with https://');
+        setError(err instanceof Error ? err.message : 'Sign-in could not start.');
       }
       return;
     }
@@ -128,19 +129,8 @@ function SignIn({ onDone }: { onDone: () => void }) {
     <section className="sign-in" aria-label="Sign in">
       <div>
         <h2>Sign in</h2>
-        <p>NinjaTrader or Tradovate. Quotes only. This app does not send an order.</p>
+        <p>Opens NinjaTrader. Quotes only. This app does not send an order.</p>
       </div>
-      {onDevice && (
-        <input
-          value={origin}
-          onChange={(event) => setOrigin(event.target.value)}
-          placeholder="https://your-desk"
-          aria-label="Desk address"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-        />
-      )}
       <div className="sign-in-row">
         <button type="button" aria-pressed={env === 'live'} onClick={() => setEnv('live')}>Live</button>
         <button type="button" aria-pressed={env === 'demo'} onClick={() => setEnv('demo')}>Demo</button>

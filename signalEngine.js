@@ -12,11 +12,12 @@ const MACRO_TTL_MS = 30_000;
 const STALE_MACRO_HOURS = 4;
 
 const IS_BROWSER = typeof window !== 'undefined';
+const nativeHttp = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
 async function fetchJson(url, timeoutMs = 6000) {
   const options = {
     signal: AbortSignal.timeout(timeoutMs),
   };
-  if (!IS_BROWSER) {
+  if (!IS_BROWSER || nativeHttp) {
     options.headers = { 'User-Agent': 'Mozilla/5.0' };
   }
   const response = await fetch(url, options);
