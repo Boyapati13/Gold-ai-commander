@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { Activity, Newspaper, Radio, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { fetchLiveBooks, fetchParallelDesk, fetchNinjaTraderAuthUrl, openDeviceBrowser, watchNinjaTraderReturn, type LiveBookQuote, type LiveBooks } from '../services/signalService';
 import { beginDeviceSignIn, finishDeviceSignIn } from '../services/deviceOAuth.js';
 import {
@@ -9,9 +9,10 @@ import {
   unlockAudioContext,
 } from '../utils/alertAudio';
 import type { NotificationCenterState } from '../hooks/useNotificationCenter';
+import LiveNewsAlertsPanel from './LiveNewsAlertsPanel';
 import type { JournalTrade, LiveSignal, PersonalAccountSettings, SignalAlertEntry } from '../types';
 
-type DeskTab = 'DECISION' | 'CONTRACT';
+type DeskTab = 'DECISION' | 'CONTRACT' | 'NEWS';
 
 interface SignalsViewProps {
   visible: boolean;
@@ -224,6 +225,9 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
         <button type="button" role="tab" aria-selected={tab === 'CONTRACT'} onClick={() => setTab('CONTRACT')}>
           <Radio aria-hidden="true" /> Contract
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'NEWS'} onClick={() => setTab('NEWS')}>
+          <Newspaper aria-hidden="true" /> News
+        </button>
       </div>
 
       {tab === 'DECISION' ? (
@@ -246,6 +250,14 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
       ) : (
         <p className="desk-note">{live.linked ? `Linked. Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.` : 'There is one Sign in button. It is above. This screen does not have a second login.'}</p>
       )}
+      <div hidden={tab !== 'NEWS'}>
+        <LiveNewsAlertsPanel
+          soundEnabled={sound && settings.newsAlertsEnabled}
+          noticesEnabled={settings.newsAlertsEnabled}
+          onNotices={notifications.publish}
+          onMonitorStatus={(status) => notifications.report('news', status)}
+        />
+      </div>
     </div>
   );
 };

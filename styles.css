@@ -72,7 +72,8 @@ button:disabled { cursor: not-allowed; }
 .desk-refresh, .desk-tabs button, .desk-actions button { min-height: 44px; border-radius: 10px; border: 1px solid var(--edge); background: var(--surface); color: #e8eee9; font-weight: 650; }
 .desk-refresh, .desk-actions button { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; }
 .desk-refresh:disabled { opacity: .55; }
-.desk-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; }
+.desk-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 4px; }
+.desk [hidden] { display: none; }
 .desk-tabs button { justify-content: center; gap: 8px; background: transparent; border-color: transparent; color: var(--muted); }
 .desk-tabs button[aria-selected="true"] { background: #222922; color: #f4f7f4; }
 .book-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
