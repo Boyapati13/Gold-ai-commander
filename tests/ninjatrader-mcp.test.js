@@ -159,9 +159,10 @@ test('broker uses documented read-only tool argument names and analyzes same com
   const quoteTime=new Date(now-1000).toISOString();
   const barBase=Math.floor((now-1000)/900000)*900000;
   const bars=Array.from({length:220},(_,i)=>({time:new Date(barBase-(220-i)*900000).toISOString(),open:3500+i*.1,high:3502+i*.1,low:3498+i*.1,close:3501+i*.1,volume:500}));
+  const dailyBars=Array.from({length:220},(_,i)=>({time:new Date(now-(221-i)*86400000).toISOString(),open:3500,high:3600,low:3490,close:3501+i*.1,volume:500}));
   const connector={discover:async()=>['search_contracts','market_snapshot','market_history','dom_snapshot'].map(name=>({name})),read:async(name,args)=>{
     calls.push({name,args});
-    const result=name==='search_contracts'?{contracts:[{symbol:args.text==='GC'?'GCG7':'MGCG7',expirationTime:new Date(now+60*86400000).toISOString()}]}:name==='market_snapshot'?{quotes:[{symbol,quote:{last:3525,bid:3524.9,ask:3525.1,timestamp:quoteTime,delayed:false}}]}:name==='market_history'?{symbol,bars}:{bids:[],asks:[]};
+    const result=name==='search_contracts'?{contracts:[{symbol:args.text==='GC'?'GCG7':'MGCG7',expirationTime:new Date(now+60*86400000).toISOString()}]}:name==='market_snapshot'?{quotes:[{symbol,quote:{last:3525,bid:3524.9,ask:3525.1,timestamp:quoteTime,delayed:false}}]}:name==='market_history'?{symbol,bars:args.barType==='Daily'?dailyBars:bars}:{bids:[],asks:[]};
     return {result:{structuredContent:result}};
   }};
   const feed=await queryGoldMarketData(connector,'demo','15m',now);

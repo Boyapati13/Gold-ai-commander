@@ -16,7 +16,6 @@ import {
   fetchNinjaTraderAuthUrl,
   fetchNinjaTraderGoldFeed,
   fetchNinjaTraderStatus,
-  ninjaTraderStartUrl,
   openDeviceBrowser,
   readDeskOrigin,
   redeemNinjaTraderHandoff,
@@ -255,7 +254,9 @@ const FuturesDecisionPanel: React.FC<FuturesDecisionPanelProps> = ({
     setConnecting(true);
     if (onDevice) {
       try {
-        openDeviceBrowser(ninjaTraderStartUrl(ntEnv));
+        const origin = saveDeskOrigin(deskOrigin);
+        setDeskOrigin(origin);
+        openDeviceBrowser(`${origin}/auth/ninjatrader/start?env=${ntEnv}`);
       } catch (error) {
         setConnecting(false);
         setNtError(error instanceof Error ? error.message : 'Enter the desk server address.');

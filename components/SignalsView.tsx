@@ -7,7 +7,6 @@ import {
   Radio,
   AlertCircle,
   AlertTriangle,
-  Calculator,
   Check,
   CheckCircle2,
   Clock,
