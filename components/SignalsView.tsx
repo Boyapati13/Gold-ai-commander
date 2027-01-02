@@ -8,7 +8,6 @@ import {
   saveAlertSoundSettings,
   unlockAudioContext,
 } from '../utils/alertAudio';
-import FuturesDecisionPanel from './FuturesDecisionPanel';
 import type { NotificationCenterState } from '../hooks/useNotificationCenter';
 import type { JournalTrade, LiveSignal, PersonalAccountSettings, SignalAlertEntry } from '../types';
 
@@ -84,8 +83,21 @@ function SignIn({ onDone }: { onDone: () => void }) {
     const returned = new URL(url);
     const code = returned.searchParams.get('code') || '';
     const state = returned.searchParams.get('state') || '';
+    if (!code || !state) {
+      setBusy(false);
+      setError(returned.searchParams.get('error') || 'NinjaTrader did not return a login code. Tap Sign in once.');
+      return;
+    }
     void finishDeviceSignIn(code, state).then(() => onDone()).catch((err: Error) => setError(err.message || 'Sign-in did not finish.')).finally(() => setBusy(false));
   }), [onDone]);
+
+  useEffect(() => {
+    const browser = (window as unknown as { Capacitor?: { registerPlugin?: (name: string) => { addListener?: (event: string, cb: () => void) => Promise<{ remove?: () => void }> } } }).Capacitor?.registerPlugin?.('Browser');
+    if (!browser?.addListener) return undefined;
+    let remove = () => undefined;
+    void browser.addListener('browserFinished', () => setBusy(false)).then((handle) => { remove = () => handle?.remove?.(); });
+    return () => remove();
+  }, []);
 
   const signIn = async () => {
     setError(null);
@@ -194,7 +206,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
     <div className="desk">
       <header className="desk-top">
         <div>
-          <p className="desk-kicker">{live.linked ? `Linked · ${live.environment === 'live' ? 'Live account' : 'Demo account'}` : 'Not linked · sign in on Contract'}</p>
+          <p className="desk-kicker">{live.linked ? `Linked · ${live.environment === 'live' ? 'Live account' : 'Demo account'}` : 'Not linked'}</p>
           <h1>Parallel desk</h1>
         </div>
         <button type="button" className="desk-refresh" onClick={() => void refresh()} disabled={loading}>
@@ -232,18 +244,7 @@ const SignalsView: React.FC<SignalsViewProps> = ({ visible, notifications, setti
           <p className="desk-note">Each market is decided from its own finished daily bar. You place the orders. This screen does not send them.</p>
         </>
       ) : (
-        visible && (
-          <FuturesDecisionPanel
-            scanner={null}
-            scannerLoading={loading}
-            scannerError={goldError}
-            onRefreshScanner={() => void refresh()}
-            selectedInterval="1d"
-            onSelectInterval={() => undefined}
-            onSendFuturesToCalculator={() => setTab('DECISION')}
-            onOpenChart={() => undefined}
-          />
-        )
+        <p className="desk-note">{live.linked ? `Linked. Gold ${live.books.gold?.symbol ?? '—'} · Nasdaq ${live.books.nasdaq?.symbol ?? '—'}.` : 'There is one Sign in button. It is above. This screen does not have a second login.'}</p>
       )}
     </div>
   );

@@ -6,13 +6,20 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Catches the NinjaTrader login return on this phone. No desk address is involved. */
+/** Catches the NinjaTrader login return on this phone. The page reads the code itself. */
 public final class LoopbackAuthServer {
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
+    private static final String PAGE = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Parallel Desk</title></head><body style=\"font-family:sans-serif;padding:24px;background:#101310;color:#f4f7f4\"><p id=\"m\">Returning to Parallel Desk.</p><script>"
+        + "var q=new URLSearchParams(location.search);"
+        + "var h=new URLSearchParams((location.hash||'').replace(/^#/,''));"
+        + "function pick(k){return q.get(k)||h.get(k)||'';}"
+        + "var code=pick('code'),state=pick('state'),error=pick('error_description')||pick('error');"
+        + "if(code&&state){location.replace('com.aurumgold.desk://ninjatrader?code='+encodeURIComponent(code)+'&state='+encodeURIComponent(state));}"
+        + "else{document.getElementById('m').textContent=error||'NinjaTrader did not return a login code. Close this page and tap Sign in once.';}"
+        + "</script></body></html>";
 
     private LoopbackAuthServer() {}
 
@@ -42,22 +49,9 @@ public final class LoopbackAuthServer {
     private static void handle(Socket socket) throws IOException {
         InputStream input = socket.getInputStream();
         byte[] buffer = new byte[4096];
-        int read = input.read(buffer);
-        String request = read > 0 ? new String(buffer, 0, read, StandardCharsets.US_ASCII) : "";
-        String line = request.startsWith("GET ") ? request.split(" ", 3)[1] : "";
-        String path = line.split("\\?", 2)[0];
-        String query = line.contains("?") ? line.split("\\?", 2)[1] : "";
-        String code = decode(value(query, "code"));
-        String state = decode(value(query, "state"));
-        boolean callback = "/auth/ninjatrader/callback".equals(path) && safe(code) && safe(state);
-        String target = callback
-            ? "com.aurumgold.desk://ninjatrader?code=" + code + "&state=" + state
-            : "";
-        String html = callback
-            ? "<!doctype html><html><head><meta charset=\"utf-8\"><title>Parallel Desk</title></head><body><p>Returning to Parallel Desk.</p><script>location.replace(\"" + target + "\");</script></body></html>"
-            : "<!doctype html><title>Parallel Desk</title><p>Sign-in did not return a code.</p>";
-        byte[] body = html.getBytes(StandardCharsets.UTF_8);
-        String response = "HTTP/1.1 " + (callback ? "200 OK" : "404 Not Found") + "\r\n"
+        input.read(buffer);
+        byte[] body = PAGE.getBytes(StandardCharsets.UTF_8);
+        String response = "HTTP/1.1 200 OK\r\n"
             + "Content-Type: text/html; charset=utf-8\r\n"
             + "Cache-Control: no-store\r\n"
             + "Content-Length: " + body.length + "\r\n"
@@ -66,23 +60,5 @@ public final class LoopbackAuthServer {
         output.write(response.getBytes(StandardCharsets.US_ASCII));
         output.write(body);
         output.flush();
-    }
-
-    private static String value(String query, String key) {
-        for (String part : query.split("&")) {
-            int mark = part.indexOf('=');
-            if (mark <= 0) continue;
-            if (key.equals(part.substring(0, mark))) return part.substring(mark + 1);
-        }
-        return "";
-    }
-
-    private static String decode(String value) {
-        try { return URLDecoder.decode(value, StandardCharsets.UTF_8); }
-        catch (IllegalArgumentException ignored) { return ""; }
-    }
-
-    private static boolean safe(String value) {
-        return value != null && value.length() >= 8 && value.length() <= 512 && value.matches("[A-Za-z0-9._~-]+");
     }
 }
