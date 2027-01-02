@@ -70,7 +70,9 @@ function base64Url(buf) {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-export function createNinjaTraderOAuthState(environment) {
+const handoffs = new Map();
+
+export function createNinjaTraderOAuthState(environment, client) {
   const now = Date.now();
   for (const [key, entry] of pendingStates.entries()) {
     if (entry.expiresAt <= now) pendingStates.delete(key);
@@ -90,6 +92,7 @@ export function createNinjaTraderOAuthState(environment) {
     codeVerifier,
     redirectUrl:getRedirectUri(),
     environment: getNinjaTraderEnv(environment),
+    mobile: client === 'apk',
     expiresAt: now + STATE_TTL_MS,
   });
 
@@ -212,8 +215,8 @@ async function runOAuth(record,environment,authorizationCode,fetchImpl=fetch) {
   });
 }
 
-export async function beginNinjaTraderOAuth(environment,fetchImpl=fetch) {
-  const {state,nonce}=createNinjaTraderOAuthState(environment);
+export async function beginNinjaTraderOAuth(environment, fetchImpl = fetch, options = {}) {
+  const {state,nonce}=createNinjaTraderOAuthState(environment, options.client);
   const record=pendingStates.get(state);
   try {
     const result=await runOAuth(record,record.environment,undefined,fetchImpl);
@@ -259,13 +262,31 @@ export async function refreshNinjaTraderSessionIfNeeded(sessionId,fetchImpl=fetc
   try{return await refresh;}finally{refreshes.delete(sessionId);}
 }
 
-export function renderNinjaTraderCallbackHtml(success, errorMessage) {
+export function issueMobileHandoff(sessionId) {
+  const now = Date.now();
+  for (const [key, entry] of handoffs) if (entry.expiresAt <= now) handoffs.delete(key);
+  const code = crypto.randomBytes(32).toString('hex');
+  handoffs.set(code, { sessionId, expiresAt: now + 2 * 60 * 1000 });
+  return code;
+}
+
+export function consumeMobileHandoff(code) {
+  if (typeof code !== 'string' || !/^[a-f0-9]{64}$/.test(code)) return null;
+  const entry = handoffs.get(code);
+  if (!entry) return null;
+  handoffs.delete(code);
+  if (entry.expiresAt <= Date.now()) return null;
+  return entry.sessionId;
+}
+
+export function renderNinjaTraderCallbackHtml(success, errorMessage, handoffCode) {
   const payload = success
     ? { type: 'NINJATRADER_OAUTH_SUCCESS' }
     : { type: 'NINJATRADER_OAUTH_ERROR', error: errorMessage || 'Authentication failed' };
   const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const returnCode = typeof handoffCode === 'string' && /^[a-f0-9]{64}$/.test(handoffCode) ? handoffCode : '';
   const statusText = success
-    ? 'NinjaTrader connected. This window will close automatically.'
+    ? 'NinjaTrader connected. Returning to Aurum.'
     : 'NinjaTrader authentication failed. You can close this window and try again.';
 
   return `<!doctype html>
@@ -275,6 +296,11 @@ export function renderNinjaTraderCallbackHtml(success, errorMessage) {
     <script>
       (function () {
         var msg = ${safeJson};
+        var code = ${JSON.stringify(returnCode)};
+        if (code) {
+          window.location.replace('com.aurumgold.desk://ninjatrader#code=' + code);
+          return;
+        }
         if (window.opener) {
           window.opener.postMessage(msg, window.location.origin);
           window.close();

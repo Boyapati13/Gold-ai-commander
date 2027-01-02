@@ -23,7 +23,10 @@ import {
   verifyNinjaTraderConnection,
   deleteNinjaTraderSession,
   fetchNinjaTraderGoldFeed,
+  consumeMobileHandoff,
+  issueMobileHandoff,
   getNinjaTraderConfig,
+  getNinjaTraderSession,
   getRedirectUri,
   isAllowedRequestOrigin,
   refreshNinjaTraderSessionIfNeeded,
@@ -88,10 +91,30 @@ app.get('/api/market-feed', allowMarketFeedOrigin, async (req, res) => {
   }
 });
 
+app.use('/api/broker/ninjatrader', (req, res, next) => {
+  if (req.headers.origin === 'https://localhost') {
+    res.setHeader('Access-Control-Allow-Origin', 'https://localhost');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
+function brokerSessionId(req) {
+  const header = req.headers.authorization;
+  if (typeof header === 'string' && header.startsWith('Bearer ')) {
+    const token = header.slice(7).trim();
+    if (/^[a-f0-9]{64}$/.test(token)) return token;
+  }
+  return req.cookies?.[NT_SESSION_COOKIE];
+}
+
 // Public readiness + active OAuth session status (never expose tokens or secrets).
 app.get('/api/broker/ninjatrader/status', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const sid = req.cookies?.[NT_SESSION_COOKIE];
+  const sid = brokerSessionId(req);
   const session = await refreshNinjaTraderSessionIfNeeded(sid);
   const cfg = getNinjaTraderConfig(session?.environment || req.query.env);
   const oauthConfigured = true;
@@ -114,7 +137,7 @@ app.get('/api/broker/ninjatrader/status', async (req, res) => {
 const ntAuthAttempts=new Map();
 app.post('/api/broker/ninjatrader/auth/url', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  if (!isAllowedRequestOrigin(req.headers.origin)) return res.status(403).json({error:'Forbidden origin'});
+  if (!isAllowedRequestOrigin(req.headers.origin) && req.headers.origin !== 'https://localhost') return res.status(403).json({error:'Forbidden origin'});
   const environment = req.body?.environment;
   if (!['demo','live'].includes(environment)) return res.status(400).json({error:'Choose Demo or Live explicitly'});
   const now=Date.now();
@@ -124,7 +147,7 @@ app.post('/api/broker/ninjatrader/auth/url', async (req, res) => {
   if(recent.count>=5||ntAuthAttempts.size>=10000)return res.status(429).json({error:'Too many authorization requests; retry in one minute.'});
   ntAuthAttempts.set(ip,{count:recent.count+1,until:recent.until});
   try {
-    const result = await beginNinjaTraderOAuth(environment);
+    const result = await beginNinjaTraderOAuth(environment, fetch, {client: req.body?.client === 'apk' ? 'apk' : 'web'});
     res.cookie(NT_STATE_COOKIE,result.nonce,{...NT_STATE_COOKIE_OPTS,maxAge:10*60*1000});
     return res.json({url:result.url,environment:result.environment,callbackUrl:result.callbackUrl});
   } catch {
@@ -158,11 +181,14 @@ app.get(['/auth/ninjatrader/callback', '/auth/ninjatrader/callback/'], async (re
     const sessionId=crypto.randomBytes(32).toString('hex');
     deleteNinjaTraderSession(req.cookies?.[NT_SESSION_COOKIE]);
     saveNinjaTraderSession(sessionId,payload);
-    res.cookie(NT_SESSION_COOKIE, sessionId, {
-      ...NT_SESSION_COOKIE_OPTS,
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
-    return res.type('html').send(renderNinjaTraderCallbackHtml(true));
+    const handoff = pending.mobile ? issueMobileHandoff(sessionId) : null;
+    if (!handoff) {
+      res.cookie(NT_SESSION_COOKIE, sessionId, {
+        ...NT_SESSION_COOKIE_OPTS,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+    }
+    return res.type('html').send(renderNinjaTraderCallbackHtml(true, undefined, handoff));
   } catch (error) {
     console.warn('NinjaTrader OAuth callback or read-only verification failed.');
     return res
@@ -172,11 +198,31 @@ app.get(['/auth/ninjatrader/callback', '/auth/ninjatrader/callback/'], async (re
   }
 });
 
+app.get('/auth/ninjatrader/start', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const environment = req.query.env === 'live' || req.query.env === 'demo' ? req.query.env : '';
+  if (!environment) return res.status(400).type('text').send('Choose demo or live.');
+  try {
+    const result = await beginNinjaTraderOAuth(environment, fetch, {client: 'apk'});
+    res.cookie(NT_STATE_COOKIE, result.nonce, {...NT_STATE_COOKIE_OPTS, maxAge: 10 * 60 * 1000});
+    return res.redirect(result.url);
+  } catch {
+    return res.status(502).type('text').send('NinjaTrader sign-in could not start. Check the desk server and retry.');
+  }
+});
+
+app.post('/api/broker/ninjatrader/handoff', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const sid = consumeMobileHandoff(req.body?.code);
+  if (!sid || !getNinjaTraderSession(sid)) return res.status(401).json({error: 'Sign-in expired. Connect again.'});
+  return res.json({token: sid});
+});
+
 app.post('/api/broker/ninjatrader/logout', (req, res) => {
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
+  if (!isAllowedRequestOrigin(req.headers.origin) && req.headers.origin !== 'https://localhost') {
     return res.status(403).json({ error: 'Forbidden origin' });
   }
-  const sid = req.cookies?.[NT_SESSION_COOKIE];
+  const sid = brokerSessionId(req);
   deleteNinjaTraderSession(sid);
   res.clearCookie(NT_SESSION_COOKIE, NT_SESSION_COOKIE_OPTS);
   return res.json({ ok: true });
@@ -184,7 +230,7 @@ app.post('/api/broker/ninjatrader/logout', (req, res) => {
 
 app.get('/api/broker/ninjatrader/gold', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const sid = req.cookies?.[NT_SESSION_COOKIE];
+  const sid = brokerSessionId(req);
   const session = await refreshNinjaTraderSessionIfNeeded(sid);
   if (!session?.accessToken) {
     return res.status(401).json({

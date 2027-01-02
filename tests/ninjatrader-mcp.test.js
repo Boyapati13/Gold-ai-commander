@@ -2,13 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {marketDataConnector} from '../research/ninjatrader-mcp.js';
 import {
+  consumeMobileHandoff,
   consumeNinjaTraderOAuthState,
   createNinjaTraderOAuthState,
   deleteNinjaTraderSession,
   getNinjaTraderSession,
+  issueMobileHandoff,
   saveNinjaTraderSession,
 } from '../research/ninjatrader-oauth.js';
 import { computeTechnicalConfluence } from '../signalEngine.js';
+
+test('mobile sign-in handoff can be redeemed once', () => {
+  const code = issueMobileHandoff('ab'.repeat(32));
+  assert.equal(consumeMobileHandoff(code), 'ab'.repeat(32));
+  assert.equal(consumeMobileHandoff(code), null);
+});
 
 test('discovery and calls exclude execution tools',async()=>{
   const calls=[];

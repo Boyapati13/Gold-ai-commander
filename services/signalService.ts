@@ -29,6 +29,69 @@ function isStandaloneApp(): boolean {
   return false;
 }
 
+const DESK_ORIGIN_KEY = 'aurum_desk_origin';
+const NT_SESSION_KEY = 'aurum_nt_session';
+
+export function readDeskOrigin(): string {
+  try {
+    const url = new URL(localStorage.getItem(DESK_ORIGIN_KEY) || '');
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return '';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
+export function saveDeskOrigin(value: string): string {
+  const url = new URL(value.trim());
+  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Desk address must start with https://');
+  localStorage.setItem(DESK_ORIGIN_KEY, url.origin);
+  return url.origin;
+}
+
+function brokerPath(path: string): string {
+  if (!isStandaloneApp()) return path;
+  const origin = readDeskOrigin();
+  if (!origin) throw new Error('Enter the desk server address first.');
+  return origin + path;
+}
+
+function brokerInit(init: RequestInit = {}): RequestInit {
+  const headers = new Headers(init.headers);
+  if (!isStandaloneApp()) return { ...init, headers, credentials: 'include' };
+  const token = localStorage.getItem(NT_SESSION_KEY);
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  return { ...init, headers, credentials: 'omit' };
+}
+
+export async function redeemNinjaTraderHandoff(code: string): Promise<void> {
+  const resp = await fetch(brokerPath('/api/broker/ninjatrader/handoff'), brokerInit({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  }));
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || typeof data.token !== 'string') throw new Error(data.error || 'Sign-in did not finish.');
+  localStorage.setItem(NT_SESSION_KEY, data.token);
+}
+
+export function watchNinjaTraderReturn(onCode: (code: string) => void): () => void {
+  const cap = (window as unknown as { Capacitor?: { registerPlugin?: (name: string) => { addListener?: (event: string, cb: (e: { url?: string }) => void) => Promise<{ remove?: () => void }>; getLaunchUrl?: () => Promise<{ url?: string } | null> } } }).Capacitor;
+  const App = cap?.registerPlugin?.('App');
+  if (!App?.addListener) return () => undefined;
+  let remove = () => undefined;
+  const take = (url?: string) => {
+    if (!url || !url.startsWith('com.aurumgold.desk://ninjatrader')) return;
+    const code = new URL(url).hash.match(/^#code=([a-f0-9]{64})$/)?.[1];
+    if (code) onCode(code);
+  };
+  void App.addListener('appUrlOpen', (event) => take(event?.url)).then((handle) => {
+    remove = () => handle?.remove?.();
+  });
+  void App.getLaunchUrl?.().then((launch) => take(launch?.url));
+  return () => remove();
+}
+
 async function tryApiJson<T>(url: string, init?: RequestInit): Promise<T | null> {
   if (isStandaloneApp()) return null;
   try {
@@ -127,40 +190,61 @@ export async function fetchCalendar(force = false): Promise<EconomicCalendarResp
 
 export async function fetchNinjaTraderStatus(env?: 'demo' | 'live'): Promise<NinjaTraderStatus | null> {
   const q = env ? `?env=${env}` : '';
-  return tryApiJson<NinjaTraderStatus>(`/api/broker/ninjatrader/status${q}`, {
-    credentials: 'include',
-  });
+  try {
+    const resp = await fetch(brokerPath(`/api/broker/ninjatrader/status${q}`), brokerInit());
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchNinjaTraderAuthUrl(
   env: 'demo' | 'live' = 'demo'
 ): Promise<{ url?: string; error?: string; callbackUrl?: string }> {
-  if (isStandaloneApp()) {
-    return { error: 'NinjaTrader OAuth requires the hosted server environment.' };
+  try {
+    const resp = await fetch(brokerPath('/api/broker/ninjatrader/auth/url'), brokerInit({
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({environment:env, client: isStandaloneApp() ? 'apk' : 'web'}),
+    }));
+    return resp.json();
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'NinjaTrader sign-in could not start.' };
   }
-  const resp = await fetch('/api/broker/ninjatrader/auth/url', {
-    method:'POST', credentials:'include', headers:{'Content-Type':'application/json'}, body:JSON.stringify({environment:env}),
-  });
-  return resp.json();
+}
+
+export function ninjaTraderStartUrl(env: 'demo' | 'live'): string {
+  return brokerPath(`/auth/ninjatrader/start?env=${env}`);
+}
+
+export function openDeviceBrowser(url: string): void {
+  const cap = (window as unknown as { Capacitor?: { registerPlugin?: (name: string) => { open?: (opts: { url: string }) => Promise<void> } } }).Capacitor;
+  const browser = cap?.registerPlugin?.('Browser');
+  if (browser?.open) {
+    void browser.open({ url });
+    return;
+  }
+  window.open(url, '_blank');
 }
 
 export async function disconnectNinjaTrader(): Promise<boolean> {
-  if (isStandaloneApp()) return false;
-  const resp = await fetch('/api/broker/ninjatrader/logout', {
-    method: 'POST',
-    credentials: 'include',
-  });
-  return resp.ok;
+  localStorage.removeItem(NT_SESSION_KEY);
+  try {
+    const resp = await fetch(brokerPath('/api/broker/ninjatrader/logout'), brokerInit({ method: 'POST' }));
+    return resp.ok;
+  } catch {
+    return isStandaloneApp();
+  }
 }
 
 export async function fetchNinjaTraderGoldFeed(interval = '15m'): Promise<NinjaTraderGoldFeed | null> {
-  if (isStandaloneApp()) return null;
-  const resp = await fetch(`/api/broker/ninjatrader/gold?interval=${encodeURIComponent(interval)}`, {
-    credentials: 'include',
-  });
-  const contentType = resp.headers.get('content-type') || '';
-  if (!contentType.includes('application/json')) return null;
-  return resp.json();
+  try {
+    const resp = await fetch(brokerPath(`/api/broker/ninjatrader/gold?interval=${encodeURIComponent(interval)}`), brokerInit());
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    return resp.json();
+  } catch {
+    return null;
+  }
 }
 
 
